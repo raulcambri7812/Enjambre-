@@ -27,9 +27,16 @@ jobs:
         with:
           name: enjambre-debug
           path: android/app/build/outputs/apk/debug/app-debug.apk
+      - name: Publicar el APK para descargarlo desde el celular
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk Enjambre.apk
+          gh release delete prueba --yes --cleanup-tag || true
+          gh release create prueba Enjambre.apk --title "Enjambre (APK de prueba)" --notes "Descarga Enjambre.apk en tu Android e instalalo. Version de prueba."
       - name: Guardar el APK en la rama apk
         run: |
-          mkdir /tmp/apkout && cp android/app/build/outputs/apk/debug/app-debug.apk /tmp/apkout/Enjambre.apk
+          mkdir /tmp/apkout && cp Enjambre.apk /tmp/apkout/
           cd /tmp/apkout
           git init -q -b apk
           git config user.name "github-actions"
