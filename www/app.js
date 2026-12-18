@@ -54,23 +54,31 @@
   function pintarMensaje(m) {
     var lista = $('lista');
     var d = document.createElement('div');
-    d.className = 'msg' + (m.via === 'yo' ? ' yo' : '');
-    if (m.via !== 'yo') {
-      var q = document.createElement('div');
-      q.className = 'quien';
-      q.textContent = m.nick;
-      d.appendChild(q);
-    }
+    d.className = 'msg via-' + m.via + (m.via === 'yo' ? ' yo' : '');
+    var cab = document.createElement('div');
+    cab.className = 'cab';
+    var q = document.createElement('span');
+    q.className = 'quien';
+    q.textContent = m.via === 'yo' ? 'Tú' : m.nick;
+    var h = document.createElement('span');
+    h.className = 'hora';
+    h.textContent = hora(m.ts);
+    cab.appendChild(q);
+    cab.appendChild(h);
+    d.appendChild(cab);
     var t = document.createElement('div');
+    t.className = 'cuerpo';
     t.textContent = m.text;
     d.appendChild(t);
-    var meta = document.createElement('div');
-    meta.className = 'meta';
     var via = '';
-    if (m.via === 'bt') via = ' · 📡 ' + (m.saltos > 1 ? m.saltos + ' saltos' : 'directo');
-    else if (m.via === 'net') via = ' · 🌐';
-    meta.textContent = hora(m.ts) + via;
-    d.appendChild(meta);
+    if (m.via === 'bt') via = 'Bluetooth · ' + (m.saltos > 1 ? m.saltos + ' saltos' : 'directo');
+    else if (m.via === 'net') via = 'Internet';
+    if (via) {
+      var o = document.createElement('div');
+      o.className = 'origen';
+      o.textContent = via;
+      d.appendChild(o);
+    }
     lista.appendChild(d);
     lista.scrollTop = lista.scrollHeight;
   }
@@ -100,7 +108,7 @@
     // Bluetooth
     if (!quiereBT) chip('est-bt', 'BT: apagado', '');
     else if (!btActivo) chip('est-bt', 'BT: sin iniciar', 'mal');
-    else if (vecinos > 0) chip('est-bt', 'BT: ' + vecinos + (vecinos === 1 ? ' cerca' : ' cerca'), 'ok');
+    else if (vecinos > 0) chip('est-bt', 'BT: ' + vecinos + ' cerca', 'ok');
     else chip('est-bt', 'BT: buscando…', 'mal');
 
     // Internet
@@ -115,7 +123,7 @@
     for (var i = 0; i < botones.length; i++) {
       botones[i].classList.toggle('activo', botones[i].getAttribute('data-modo') === modo);
     }
-    $('btn-nick').textContent = '👤 ' + nick;
+    $('btn-nick').textContent = '@' + nick;
 
     var textoAviso = [avisos.bt, avisos.net].filter(Boolean).join(' ');
     $('aviso').hidden = !textoAviso;
