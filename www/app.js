@@ -224,7 +224,7 @@
       if (a.k === 'f') {
         var im = document.createElement('img');
         im.src = url; im.alt = 'Foto';
-        im.addEventListener('click', function () { $('visor-img').src = url; $('visor').hidden = false; });
+        im.addEventListener('click', function () { $('visor-img').src = url; $('visor').hidden = false; asegurarCentinela(); });
         caja.appendChild(im);
       } else {
         var au = document.createElement('audio');
@@ -332,6 +332,32 @@
   }
 
   // ------------------------------------------------------------ vistas
+  // ---- botón "atrás" de Android: cierra la foto, vuelve del chat a la lista y de ahí a General
+  var centinela = false, ignorarPop = false;
+  function asegurarCentinela() {
+    if (centinela) return;
+    try { history.pushState({ enjambre: 1 }, ''); centinela = true; } catch (e) { /* nada */ }
+  }
+  function liberarCentinela() {
+    if (!centinela || vista !== 'general' || !$('visor').hidden) return;
+    centinela = false; ignorarPop = true;
+    try { history.back(); } catch (e) { ignorarPop = false; }
+  }
+  function cerrarVisor() {
+    $('visor').hidden = true;
+    $('visor-img').removeAttribute('src');
+    liberarCentinela();
+  }
+  function alAtras() {
+    centinela = false;
+    if (ignorarPop) { ignorarPop = false; return; }
+    if (!$('visor').hidden) { cerrarVisor(); }
+    else if (vista === 'conv') irA('privados');
+    else if (vista === 'mapa' || vista === 'privados') irA('general');
+    if (vista !== 'general' || !$('visor').hidden) asegurarCentinela();
+  }
+  window.addEventListener('popstate', alAtras);
+
   function irA(v) {
     vista = v;
     var tab = (v === 'conv') ? 'privados' : v;
@@ -350,6 +376,7 @@
     if (chat) pintarLista();
     if (v === 'privados') pintarContactos();
     if (v === 'conv') pintarCabConv();
+    if (v === 'general') liberarCentinela(); else asegurarCentinela();
   }
 
   function haceCuanto(ts) {
@@ -1076,7 +1103,7 @@
     });
     $('btn-voz').addEventListener('click', alternarGrabacion);
     $('btn-cancelar-voz').addEventListener('click', function () { if (grab) { grab.cancelado = true; grab.rec.stop(); } });
-    $('visor').addEventListener('click', function () { $('visor').hidden = true; $('visor-img').removeAttribute('src'); });
+    $('visor').addEventListener('click', cerrarVisor);
     document.addEventListener('visibilitychange', function () { if (!document.hidden && vista === 'conv') marcarLeidos(convId); });
     $('btn-codigo').addEventListener('click', mostrarCodigo);
     $('btn-verificar').addEventListener('click', function () {
