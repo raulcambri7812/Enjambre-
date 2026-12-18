@@ -1,21 +1,27 @@
-# Enjambre (nombre de trabajo)
+# Enjambre
 
 Chat con tres modos: **Internet** (Supabase), **Bluetooth** (malla sin internet) y **Ambos** (puente entre los dos).
 
-## Cómo funciona
-- **Bluetooth:** cada teléfono se anuncia y escanea a la vez. Los mensajes llevan un ID y un TTL de 7: cada teléfono que recibe uno nuevo lo entrega a la app y lo reenvía a sus vecinos con TTL-1. Hasta 7 saltos.
-- **Internet:** los mensajes van a la tabla `mensajes` de Supabase y llegan a todos por Realtime.
-- **Ambos (puente):** lo que llega por la malla se sube a Internet y lo que llega por Internet se reparte por la malla. El mismo ID en los dos lados evita repeticiones. Un teléfono con datos conecta una malla con otra.
+## Qué trae
+- **Chat general** por la malla Bluetooth (hasta 7 saltos) y/o por Internet.
+- **Privados cifrados de punta a punta.** Cada teléfono crea sus llaves al instalar. Los mensajes se cifran en el teléfono (ECDH P-256 + AES-GCM) y solo el destinatario los abre; los teléfonos que los reenvían y el servidor solo ven texto ilegible. El anuncio de cada usuario va firmado, así que nadie puede cambiarle el nombre. Para estar seguro de quién es quién, compara el **código de seguridad** en persona.
+- **SOS:** mantén presionado el botón 1.2 s. Manda tu mensaje y tu ubicación a todos.
+- **Mapa del enjambre:** tú al centro y los demás en anillos según los saltos; toca un nodo para escribirle.
+- **Segundo plano:** un servicio mantiene la malla activa con la pantalla apagada y avisa con notificación de SOS y privados nuevos.
+- **Botón de pánico:** mantén presionado tu apodo (1.5 s) para borrar mensajes, contactos y tu identidad.
 
 ## Para usarlo
 1. En Supabase, abre el SQL Editor y ejecuta `supabase/schema.sql`.
 2. Pon la URL y la clave publishable/anon de tu proyecto en `www/config.js`.
 3. Compila el APK: sube el proyecto a GitHub y corre el flujo "Compilar APK" (Actions), o usa Android Studio (`npm install`, `npm run sync`, abrir la carpeta `android`).
-4. Instala el APK en 2 o más teléfonos Android y prueba.
+4. Instala el APK en 2 o más teléfonos Android. Acepta los permisos de Bluetooth, ubicación y notificaciones.
+5. Para que la malla siga viva con la pantalla apagada, en Ajustes del teléfono quita la restricción de batería a Enjambre.
 
-## Límites de esta primera versión
-- Solo Android. iPhone necesitaría su propio plugin en Swift.
-- Un solo canal público; los mensajes por Bluetooth no van cifrados.
-- La malla funciona con la app abierta. Para que siga con la pantalla apagada falta un servicio en primer plano.
-- Sin límite de uso ni moderación en la tabla de Internet (cualquiera con la clave puede escribir).
-- El código Bluetooth no se ha probado en teléfonos reales: puede necesitar ajustes.
+## Límites de esta versión
+- Solo Android. iPhone necesitaría su propio código nativo.
+- Un solo canal público. Los mensajes del chat general y los SOS no van cifrados.
+- Los privados por Bluetooth solo llegan si el otro está conectado a la malla en ese momento.
+- El cifrado no cambia de llave en cada mensaje (sin secreto hacia adelante). Se ve quién le escribe a quién (no el contenido).
+- Las llaves se guardan en el almacenamiento de la app, sin protección extra del teléfono.
+- Cualquiera con la clave de Supabase puede escribir en las tablas, sin moderación ni límites de uso.
+- El código Bluetooth y el servicio en segundo plano no se han probado en teléfonos reales: puede necesitar ajustes. Lo probado hasta ahora: el cifrado y las firmas (incluyendo mensajes alterados), la pantalla y el flujo completo con usuarios simulados.

@@ -27,7 +27,17 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.ParcelUuid;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.Intent;
+import android.util.Base64;
+import androidx.core.app.NotificationCompat;
+import androidx.core.content.ContextCompat;
+import org.json.JSONObject;
+import java.security.SecureRandom;
 
+import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -72,7 +82,8 @@ import java.util.UUID;
                 Manifest.permission.BLUETOOTH_CONNECT
             }
         ),
-        @Permission(alias = "location", strings = { Manifest.permission.ACCESS_FINE_LOCATION })
+        @Permission(alias = "location", strings = { Manifest.permission.ACCESS_FINE_LOCATION }),
+        @Permission(alias = "notif", strings = { Manifest.permission.POST_NOTIFICATIONS })
     }
 )
 @SuppressLint("MissingPermission")
@@ -84,7 +95,14 @@ public class MeshPlugin extends Plugin {
     private static final UUID CCCD_UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb");
 
     private static final int PACKET_VERSION = 1;
-    private static final int HEADER_SIZE = 18; // ver(1) ttl(1) id(8) ts(8)
+    private static final int HEADER_SIZE = 19; // ver(1) ttl(1) id(8) ts(8) tipo(1)
+    private static final int MAX_PAYLOAD = 1000;
+    private static final int BUFFER_MAX = 300;
+    private static final int ANUNCIO_TTL = 5;
+    private static final long ANUNCIO_CADA_MS = 45000;
+    private static final String CANAL_MENSAJES = "enjambre_mensajes";
+    private static final int NOTIF_SOS = 2001;
+    private static final int NOTIF_PRIVADO = 2002;
     private static final int INITIAL_TTL = 7;
     private static final int MAX_CLIENT_CONNECTIONS = 4;
     private static final int WANTED_MTU = 185;
@@ -106,6 +124,14 @@ public class MeshPlugin extends Plugin {
     private boolean advertising = false;
     private boolean scanning = false;
     private int nextTransferId = 0;
+
+    private byte[] miId = null;                 // ID de este teléfono (8 bytes)
+    private byte[] anuncio = null;              // último anuncio firmado, para repetirlo en segundo plano
+    private long ultimoAnuncio = 0;
+    private boolean enPrimerPlano = true;
+    private String ultimoTextoServicio = "";
+    private final SecureRandom azar = new SecureRandom();
+    private final java.util.ArrayDeque<JSObject> buffer = new java.util.ArrayDeque<>();
 
     // Vecinos: clave "c:<mac>" (yo me conecté a él) o "s:<mac>" (él se conectó a mí)
     private final Map<String, Peer> peers = new HashMap<>();
@@ -159,6 +185,10 @@ public class MeshPlugin extends Plugin {
         } else {
             if (getPermissionState("location") != com.getcapacitor.PermissionState.GRANTED) needed.add("location");
         }
+        if (Build.VERSION.SDK_INT >= 33
+            && getPermissionState("notif") != com.getcapacitor.PermissionState.GRANTED) {
+            needed.add("notif");
+        }
         if (!needed.isEmpty()) {
             requestPermissionForAliases(needed.toArray(new String[0]), call, "permisosCallback");
             return;
@@ -202,6 +232,10 @@ public class MeshPlugin extends Plugin {
             return;
         }
         running = true;
+        try {
+            Context c = getContext();
+            ContextCompat.startForegroundService(c, new Intent(c, MeshService.class));
+        } catch (Exception ignored) { /* la malla sigue, solo sin servicio */ }
         abrirServidor();
         empezarAnuncio();
         empezarEscaneo();
@@ -223,16 +257,27 @@ public class MeshPlugin extends Plugin {
         handler.post(() -> call.resolve(estado()));
     }
 
-    /** Envía un mensaje por la malla. Si ya lo vimos (mismo ID) no hace nada. */
+    /** Envía un paquete por la malla. Si ya lo vimos (mismo ID) no hace nada. */
     @PluginMethod
     public void send(PluginCall call) {
         final String idHex = call.getString("msgId", "");
-        final String nick = call.getString("nick", "");
-        final String text = call.getString("text", "");
         final long ts = call.getLong("ts", System.currentTimeMillis());
-        int ttlIn = call.getInt("ttl", INITIAL_TTL);
-        if (idHex == null || idHex.length() != 16 || text == null || text.isEmpty()) {
+        final int tipo = call.getInt("tipo", 0);
+        final String payloadB64 = call.getString("payload", "");
+        final int ttlIn = call.getInt("ttl", INITIAL_TTL);
+        if (idHex == null || idHex.length() != 16 || payloadB64 == null || payloadB64.isEmpty() || tipo < 0 || tipo > 3) {
             call.reject("Mensaje inválido.");
+            return;
+        }
+        final byte[] payload;
+        try {
+            payload = Base64.decode(payloadB64, Base64.NO_WRAP);
+        } catch (Exception e) {
+            call.reject("Mensaje inválido.");
+            return;
+        }
+        if (payload.length == 0 || payload.length > MAX_PAYLOAD) {
+            call.reject("Mensaje demasiado largo.");
             return;
         }
         final int ttl = Math.max(1, Math.min(INITIAL_TTL, ttlIn));
@@ -242,18 +287,57 @@ public class MeshPlugin extends Plugin {
                 call.reject("La malla Bluetooth no está activa.");
                 return;
             }
-            byte[] packet = armarPaquete(idHex, ttl, ts, nick == null ? "" : nick, text);
+            byte[] packet = armarPaquete(idHex, ttl, ts, tipo, payload);
             if (packet == null) {
                 call.reject("Mensaje inválido.");
                 return;
             }
             boolean nuevo = seen.add(idHex);
-            if (nuevo) {
-                enviarATodos(packet, null);
-            }
+            if (nuevo) enviarATodos(packet, null);
             JSObject r = new JSObject();
             r.put("enviado", nuevo);
             r.put("vecinos", contarListos());
+            call.resolve(r);
+        });
+    }
+
+    /** La app dice cuál es el ID de este teléfono (para reconocer mensajes privados en segundo plano). */
+    @PluginMethod
+    public void setIdentidad(PluginCall call) {
+        final String id = call.getString("id", "");
+        final byte[] b = id == null ? null : hexABytes(id);
+        handler.post(() -> {
+            miId = (b != null && b.length == 8) ? b : null;
+            call.resolve();
+        });
+    }
+
+    /** Guarda el anuncio firmado para repetirlo cada 45 s aunque la pantalla esté apagada. */
+    @PluginMethod
+    public void setAnuncio(PluginCall call) {
+        byte[] tmp = null;
+        try {
+            String p = call.getString("payload", "");
+            if (p != null && !p.isEmpty()) tmp = Base64.decode(p, Base64.NO_WRAP);
+        } catch (Exception e) {
+            tmp = null;
+        }
+        final byte[] b = tmp;
+        handler.post(() -> {
+            anuncio = (b != null && b.length > 0 && b.length <= MAX_PAYLOAD) ? b : null;
+            ultimoAnuncio = System.currentTimeMillis();
+            call.resolve();
+        });
+    }
+
+    /** Mensajes llegados mientras la pantalla estaba apagada. */
+    @PluginMethod
+    public void recientes(PluginCall call) {
+        handler.post(() -> {
+            JSArray arr = new JSArray();
+            for (JSObject o : buffer) arr.put(o);
+            JSObject r = new JSObject();
+            r.put("mensajes", arr);
             call.resolve(r);
         });
     }
@@ -589,21 +673,16 @@ public class MeshPlugin extends Plugin {
         return sb.toString();
     }
 
-    private byte[] armarPaquete(String idHex, int ttl, long ts, String nick, String text) {
+    private byte[] armarPaquete(String idHex, int ttl, long ts, int tipo, byte[] payload) {
         byte[] id = hexABytes(idHex);
         if (id == null || id.length != 8) return null;
-        byte[] nickB = nick.getBytes(StandardCharsets.UTF_8);
-        byte[] textB = text.getBytes(StandardCharsets.UTF_8);
-        if (nickB.length > 60) nickB = Arrays.copyOf(nickB, 60);
-        if (textB.length > 900) textB = Arrays.copyOf(textB, 900);
-        ByteBuffer bb = ByteBuffer.allocate(HEADER_SIZE + nickB.length + 1 + textB.length);
+        ByteBuffer bb = ByteBuffer.allocate(HEADER_SIZE + payload.length);
         bb.put((byte) PACKET_VERSION);
         bb.put((byte) ttl);
         bb.put(id);
         bb.putLong(ts);
-        bb.put(nickB);
-        bb.put((byte) 0);
-        bb.put(textB);
+        bb.put((byte) tipo);
+        bb.put(payload);
         return bb.array();
     }
 
@@ -699,34 +778,84 @@ public class MeshPlugin extends Plugin {
     }
 
     private void procesarPaquete(Peer origen, byte[] packet) {
-        if (packet.length < HEADER_SIZE + 2) return;
+        if (packet.length < HEADER_SIZE + 1) return;
         if ((packet[0] & 0xFF) != PACKET_VERSION) return;
         int ttl = packet[1] & 0xFF;
         String idHex = bytesAHex(packet, 2, 8);
         if (!seen.add(idHex)) return; // ya lo teníamos
         long ts = ByteBuffer.wrap(packet, 10, 8).getLong();
-
-        int sep = -1;
-        for (int i = HEADER_SIZE; i < packet.length; i++) {
-            if (packet[i] == 0) { sep = i; break; }
-        }
-        if (sep < 0) return;
-        String nick = new String(packet, HEADER_SIZE, sep - HEADER_SIZE, StandardCharsets.UTF_8);
-        String text = new String(packet, sep + 1, packet.length - sep - 1, StandardCharsets.UTF_8);
+        int tipo = packet[18] & 0xFF;
+        byte[] payload = Arrays.copyOfRange(packet, HEADER_SIZE, packet.length);
 
         JSObject o = new JSObject();
         o.put("msgId", idHex);
-        o.put("nick", nick);
-        o.put("text", text);
         o.put("ts", ts);
+        o.put("tipo", tipo);
+        o.put("payload", Base64.encodeToString(payload, Base64.NO_WRAP));
         o.put("saltos", Math.max(1, INITIAL_TTL + 1 - ttl));
+        o.put("recibido", System.currentTimeMillis());
         notifyListeners("message", o);
 
-        if (ttl > 1) {
+        boolean paraMi = tipo == 3 && miId != null && payload.length >= 8
+            && Arrays.equals(Arrays.copyOfRange(payload, 0, 8), miId);
+
+        // Guardar lo que importa por si la pantalla está apagada y la app no puede procesarlo ahora
+        if (tipo == 0 || tipo == 1 || paraMi) {
+            buffer.addLast(o);
+            while (buffer.size() > BUFFER_MAX) buffer.pollFirst();
+        }
+        if (!enPrimerPlano) {
+            if (tipo == 1) notificarSOS(payload);
+            else if (paraMi) notificar("Mensaje privado", "Tienes un mensaje cifrado nuevo", NOTIF_PRIVADO);
+        }
+
+        if (ttl > 1 && !paraMi) {
             byte[] relay = Arrays.copyOf(packet, packet.length);
             relay[1] = (byte) (ttl - 1);
             enviarATodos(relay, origen.key);
         }
+    }
+
+    // ------------------------------------------------------------------
+    // Notificaciones
+    // ------------------------------------------------------------------
+
+    private void notificarSOS(byte[] payload) {
+        String nick = "Alguien";
+        String texto = "Pide ayuda";
+        try {
+            JSONObject j = new JSONObject(new String(payload, StandardCharsets.UTF_8));
+            String n = j.optString("n", "");
+            String t = j.optString("t", "");
+            if (!n.isEmpty()) nick = n;
+            if (!t.isEmpty()) texto = t;
+        } catch (Exception ignored) { }
+        notificar("SOS de " + nick, texto, NOTIF_SOS);
+    }
+
+    private void notificar(String titulo, String texto, int id) {
+        try {
+            Context ctx = getContext();
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                NotificationManager nm0 = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+                NotificationChannel ch = new NotificationChannel(CANAL_MENSAJES, "Mensajes y alertas", NotificationManager.IMPORTANCE_HIGH);
+                nm0.createNotificationChannel(ch);
+            }
+            Intent i = new Intent(ctx, MainActivity.class);
+            i.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            PendingIntent pi = PendingIntent.getActivity(ctx, id, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+            android.app.Notification n = new NotificationCompat.Builder(ctx, CANAL_MENSAJES)
+                .setSmallIcon(R.drawable.ic_stat_enjambre)
+                .setContentTitle(titulo)
+                .setContentText(texto)
+                .setContentIntent(pi)
+                .setAutoCancel(true)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+                .build();
+            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            nm.notify(id, n);
+        } catch (Exception ignored) { /* sin permiso de notificaciones */ }
     }
 
     // ------------------------------------------------------------------
@@ -751,6 +880,22 @@ public class MeshPlugin extends Plugin {
                     p.busy = false;
                 }
                 bombear(p);
+            }
+            // Presencia: repetir el anuncio aunque la pantalla esté apagada
+            if (anuncio != null && now - ultimoAnuncio > ANUNCIO_CADA_MS) {
+                ultimoAnuncio = now;
+                byte[] nuevoId = new byte[8];
+                azar.nextBytes(nuevoId);
+                String idh = bytesAHex(nuevoId, 0, 8);
+                byte[] paq = armarPaquete(idh, ANUNCIO_TTL, now, 2, anuncio);
+                if (paq != null && seen.add(idh)) enviarATodos(paq, null);
+            }
+            // Texto de la notificación fija del servicio
+            int n = contarListos();
+            String texto = n == 0 ? "Enlace activo · buscando nodos" : "Enlace activo · " + n + (n == 1 ? " conexión" : " conexiones");
+            if (!texto.equals(ultimoTextoServicio)) {
+                ultimoTextoServicio = texto;
+                MeshService.actualizar(getContext(), texto);
             }
             // Si el usuario apagó el Bluetooth, avisar y parar
             if (adapter != null && !adapter.isEnabled()) {
@@ -787,7 +932,33 @@ public class MeshPlugin extends Plugin {
         serverChar = null;
         scanning = false;
         advertising = false;
+        try {
+            Context c = getContext();
+            c.stopService(new Intent(c, MeshService.class));
+        } catch (Exception ignored) { }
+        ultimoTextoServicio = "";
         emitirEstado();
+    }
+
+    // ------------------------------------------------------------------
+    // Ciclo de vida de la pantalla
+    // ------------------------------------------------------------------
+
+    @Override
+    protected void handleOnPause() {
+        enPrimerPlano = false;
+        super.handleOnPause();
+    }
+
+    @Override
+    protected void handleOnResume() {
+        enPrimerPlano = true;
+        try {
+            NotificationManager nm = (NotificationManager) getContext().getSystemService(Context.NOTIFICATION_SERVICE);
+            nm.cancel(NOTIF_SOS);
+            nm.cancel(NOTIF_PRIVADO);
+        } catch (Exception ignored) { }
+        super.handleOnResume();
     }
 
     @Override

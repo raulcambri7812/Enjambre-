@@ -26,7 +26,36 @@
     <p id="aviso" class="aviso" hidden></p>
   </header>
 
+  <nav class="tabs" aria-label="Secciones">
+    <button data-vista="general" class="activa">General</button>
+    <button data-vista="mapa">Mapa</button>
+    <button data-vista="privados">Privados<span id="badge-priv" class="badge" hidden>0</span></button>
+    <button id="btn-sos" class="sos" aria-label="Enviar SOS: mantén presionado">SOS<i class="relleno"></i></button>
+  </nav>
+
+  <div id="cab-conv" class="cab-conv" hidden>
+    <div class="fila">
+      <button id="btn-volver" class="volver" aria-label="Volver">&#9664;</button>
+      <div class="quien-conv"><b id="conv-nick"></b><small id="conv-estado"></small></div>
+      <button id="btn-codigo" class="codigo-btn">Código</button>
+    </div>
+    <div id="panel-codigo" class="panel-codigo" hidden>
+      <p>Compara este código con el de la otra persona, en persona o por llamada. Si es igual, nadie se metió en medio.</p>
+      <div id="codigo-num" class="codigo-num"></div>
+      <button id="btn-verificar" class="verificar-btn"></button>
+    </div>
+  </div>
+
   <main id="lista" aria-live="polite"></main>
+
+  <section id="vista-mapa" class="vista-mapa" hidden>
+    <canvas id="mapa"></canvas>
+  </section>
+
+  <section id="vista-priv" class="vista-priv" hidden>
+    <ul id="contactos" class="contactos"></ul>
+    <p id="sin-contactos" class="sin-contactos">Aquí aparecen las personas con Enjambre que tengas cerca o conectadas. Toca una para escribirle en privado, con cifrado de punta a punta.</p>
+  </section>
 
   <form id="form" autocomplete="off">
     <div class="c64" id="c64">
@@ -40,6 +69,8 @@
 
   <script src="config.js"></script>
   <script src="vendor/supabase.js"></script>
+  <script src="proto.js"></script>
+  <script src="mapa.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -15,6 +15,7 @@
   /* esquinas escalonadas, como píxeles */
   --corte:polygon(0 5px,5px 5px,5px 0,calc(100% - 5px) 0,calc(100% - 5px) 5px,100% 5px,100% calc(100% - 5px),calc(100% - 5px) calc(100% - 5px),calc(100% - 5px) 100%,5px 100%,5px calc(100% - 5px),0 calc(100% - 5px));
 }
+[hidden] { display:none !important; }
 * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
 html, body { margin:0; height:100%; background:var(--bg); color:var(--txt); font-family:var(--mono); font-size:16px; line-height:1.4; }
 body { display:flex; flex-direction:column; padding-top:env(safe-area-inset-top); padding-bottom:env(safe-area-inset-bottom); }
@@ -84,3 +85,55 @@ form button { flex:none; width:34%; padding:0 4px; border:0; background:var(--ca
 .c64.foco .cursor { visibility:visible; animation:parpadeo 1s steps(1) infinite; }
 @keyframes parpadeo { 0%,49% { opacity:1 } 50%,100% { opacity:0 } }
 .c64 input { position:absolute; inset:0; width:100%; height:100%; opacity:0; font-size:16px; border:0; padding:0; background:transparent; color:transparent; }
+
+/* ---------- Pestañas ---------- */
+.tabs { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; padding:8px 14px; background:var(--panel); border-bottom:2px solid #5b5e43; flex:none; }
+.tabs button { position:relative; padding:9px 2px; background:#0d110b; border:0; color:#a9a98c; font:600 14px var(--titulo); letter-spacing:.04em; text-transform:uppercase; clip-path:var(--corte); box-shadow:inset 0 0 0 2px var(--borde); overflow:hidden; }
+.tabs button.activa { color:var(--caqui); box-shadow:inset 0 0 0 2px var(--caqui); background:rgba(230,207,112,.08); }
+.tabs .badge { position:absolute; top:3px; right:5px; min-width:17px; height:17px; padding:0 4px; border-radius:9px; background:var(--bt); color:#14160c; font:700 11px/17px var(--mono); }
+.tabs .sos { color:#ff8576; box-shadow:inset 0 0 0 2px #8c3128; background:rgba(229,72,58,.12); }
+.tabs .sos .relleno { position:absolute; left:0; top:0; bottom:0; width:0; background:rgba(229,72,58,.65); transition:width 0s; z-index:-1; }
+.tabs .sos.cargando .relleno { width:100%; transition:width 1.2s linear; }
+.tabs .sos.cargando { color:#fff; }
+
+/* ---------- Conversación privada ---------- */
+.cab-conv { background:var(--panel); border-bottom:2px solid #5b5e43; flex:none; }
+.cab-conv .fila { display:flex; align-items:center; gap:10px; padding:8px 14px; }
+.cab-conv .volver { background:none; border:0; color:var(--caqui); font-size:18px; padding:6px 8px 6px 0; }
+.cab-conv .quien-conv { flex:1; min-width:0; display:flex; flex-direction:column; }
+.cab-conv .quien-conv b { font:700 18px var(--titulo); color:var(--caqui); text-transform:uppercase; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.cab-conv .quien-conv small { font-size:11px; color:var(--suave); text-transform:uppercase; letter-spacing:.04em; }
+.codigo-btn, .verificar-btn { background:#0d110b; border:0; color:var(--caqui); font:600 14px var(--titulo); text-transform:uppercase; padding:7px 12px; clip-path:var(--corte); box-shadow:inset 0 0 0 2px var(--borde); }
+.panel-codigo { padding:4px 14px 12px; font-size:12px; color:var(--suave); }
+.panel-codigo p { margin:0 0 8px; }
+.codigo-num { font:600 20px var(--mono); letter-spacing:.08em; color:var(--txt); margin-bottom:10px; }
+.verificar-btn.ok { background:var(--net); color:#10200a; }
+
+/* ---------- Lista de privados ---------- */
+.vista-priv { flex:1; overflow-y:auto; padding:12px 14px; background-image:linear-gradient(rgba(230,207,112,.06) 1px, transparent 1px), linear-gradient(90deg, rgba(230,207,112,.06) 1px, transparent 1px); background-size:30px 30px; }
+.contactos { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:10px; }
+.contactos button { width:100%; text-align:left; display:grid; grid-template-columns:1fr auto; gap:2px 10px; padding:10px 12px; background:rgba(20,25,16,.92); border:0; border-left:6px solid var(--borde); color:var(--txt); font:400 14px var(--mono); }
+.contactos .en-linea { border-left-color:var(--net); }
+.contactos .nombre { font:600 17px var(--mono); text-transform:uppercase; display:flex; gap:8px; align-items:center; }
+.contactos .nombre .ver { color:var(--net); font-size:12px; }
+.contactos .estado-c { font-size:11px; text-transform:uppercase; color:var(--suave); text-align:right; }
+.contactos .ultimo { grid-column:1 / 3; color:#b9b8a2; font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.contactos .n { background:var(--bt); color:#14160c; font:700 11px var(--mono); border-radius:9px; padding:1px 6px; }
+.sin-contactos { color:var(--suave); font-size:13px; text-align:center; margin:30px 10px; }
+
+/* ---------- Mapa ---------- */
+.vista-mapa { flex:1; min-height:0; position:relative; background:radial-gradient(circle at center, #131a0f, #0a0d09); }
+.vista-mapa canvas { position:absolute; inset:0; width:100%; height:100%; display:block; }
+
+/* ---------- Mensajes especiales ---------- */
+.msg.via-priv { border-left-color:var(--caqui); background:linear-gradient(90deg, rgba(230,207,112,.20), rgba(230,207,112,.05) 75%, transparent); }
+.msg.via-priv .cab .quien { color:var(--caqui); }
+.msg.via-priv .origen { color:var(--caqui); }
+.msg.sos { border-left-color:#ff4a3a; background:linear-gradient(90deg, rgba(255,74,58,.32), rgba(255,74,58,.08) 80%, transparent); box-shadow:0 0 14px rgba(255,74,58,.25); }
+.msg.sos .cab .quien { color:#ff7a6b; }
+.msg.sos .etiqueta { background:#ff4a3a; color:#fff; font:700 12px var(--mono); padding:1px 7px; letter-spacing:.08em; }
+.msg.sos .cuerpo { font-weight:500; }
+.msg.sos a { color:#ffd27a; font:600 14px var(--mono); text-transform:uppercase; display:inline-block; margin-top:4px; }
+.msg.sos .origen { color:#ff9a8d; }
+.c64 .ph { font-size:14px; white-space:nowrap; }
+.codigo-num { font-size:17px; letter-spacing:.04em; }
