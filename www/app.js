@@ -71,8 +71,8 @@
     t.textContent = m.text;
     d.appendChild(t);
     var via = '';
-    if (m.via === 'bt') via = 'Bluetooth · ' + (m.saltos > 1 ? m.saltos + ' saltos' : 'directo');
-    else if (m.via === 'net') via = 'Internet';
+    if (m.via === 'bt') via = 'Vía Bluetooth · ' + (m.saltos > 1 ? m.saltos + ' saltos' : 'directo');
+    else if (m.via === 'net') via = 'Vía Internet';
     if (via) {
       var o = document.createElement('div');
       o.className = 'origen';
@@ -106,18 +106,18 @@
 
   function pintarEstado() {
     // Bluetooth
-    if (!quiereBT) chip('est-bt', 'BT: apagado', '');
-    else if (!btActivo) chip('est-bt', 'BT: sin iniciar', 'mal');
-    else if (vecinos > 0) chip('est-bt', 'BT: ' + vecinos + ' cerca', 'ok');
-    else chip('est-bt', 'BT: buscando…', 'mal');
+    if (!quiereBT) chip('est-bt', 'Enlace BT: apagado', '');
+    else if (!btActivo) chip('est-bt', 'Enlace BT: sin iniciar', 'mal');
+    else if (vecinos > 0) chip('est-bt', 'Enlace BT: ' + vecinos + (vecinos === 1 ? ' nodo' : ' nodos'), 'ok');
+    else chip('est-bt', 'Enlace BT: buscando', 'mal');
 
     // Internet
     var hayConfig = !!(CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY);
-    if (!quiereNet) chip('est-net', 'Internet: apagado', '');
-    else if (!hayConfig) chip('est-net', 'Internet: sin configurar', 'mal');
-    else if (!enLinea) chip('est-net', 'Internet: sin red', 'mal');
-    else if (netConectado) chip('est-net', 'Internet: conectado', 'ok');
-    else chip('est-net', 'Internet: conectando…', 'mal');
+    if (!quiereNet) chip('est-net', 'Enlace red: apagado', '');
+    else if (!hayConfig) chip('est-net', 'Enlace red: sin configurar', 'mal');
+    else if (!enLinea) chip('est-net', 'Enlace red: sin señal', 'mal');
+    else if (netConectado) chip('est-net', 'Enlace red: activo', 'ok');
+    else chip('est-net', 'Enlace red: conectando', 'mal');
 
     var botones = document.querySelectorAll('.modos button');
     for (var i = 0; i < botones.length; i++) {
