@@ -32,7 +32,12 @@
   function seguro(donde, fn) { try { return fn(); } catch (e) { reportarError(donde, e); } }
 
   // ---------------------------------------------------------------- estado
+  // El motor de Capacitor (vendor/capacitor.js) agrega registerPlugin al puente nativo.
   var Cap = window.Capacitor;
+  if (Cap && typeof Cap.registerPlugin !== 'function' && window.capacitorExports && capacitorExports.registerPlugin) {
+    Cap = capacitorExports.Capacitor || Cap;
+    if (typeof Cap.registerPlugin !== 'function') Cap.registerPlugin = capacitorExports.registerPlugin;
+  }
   var nativo = !!(Cap && Cap.isNativePlatform && Cap.isNativePlatform());
   var Mesh = nativo ? Cap.registerPlugin('Mesh') : null;
   // Ubicación del propio WebView (el permiso lo pide el plugin Mesh al iniciar).
