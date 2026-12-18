@@ -1,0 +1,16 @@
+{
+  "name": "malla-chat",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Chat por Internet y por malla Bluetooth (Polvora Games)",
+  "scripts": {
+    "vendor": "mkdir -p www/vendor && cp node_modules/@supabase/supabase-js/dist/umd/supabase.js www/vendor/supabase.js",
+    "sync": "npm run vendor && npx cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/cli": "^8.7.1",
+    "@capacitor/core": "^9.2.0",
+    "@supabase/supabase-js": "^2.120.1"
+  }
+}

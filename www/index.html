@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#0f1419">
+  <title>Malla Chat</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <div class="titulo">
+      <h1>Malla Chat</h1>
+      <button id="btn-nick" class="nick" title="Cambiar apodo"></button>
+    </div>
+    <div class="modos" role="tablist" aria-label="Modo de conexión">
+      <button data-modo="internet" role="tab">🌐 Internet</button>
+      <button data-modo="bluetooth" role="tab">📡 Bluetooth</button>
+      <button data-modo="ambos" role="tab">🔗 Ambos</button>
+    </div>
+    <div class="estado">
+      <span id="est-bt" class="chip">BT: apagado</span>
+      <span id="est-net" class="chip">Internet: apagado</span>
+    </div>
+    <p id="aviso" class="aviso" hidden></p>
+  </header>
+
+  <main id="lista" aria-live="polite"></main>
+
+  <form id="form" autocomplete="off">
+    <input id="texto" type="text" maxlength="200" placeholder="Escribe un mensaje…" enterkeyhint="send">
+    <button type="submit" id="enviar">Enviar</button>
+  </form>
+
+  <script src="config.js"></script>
+  <script src="vendor/supabase.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
