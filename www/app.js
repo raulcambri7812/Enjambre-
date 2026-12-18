@@ -835,5 +835,19 @@
     });
   }
 
+  // GIF de inicio: se ve unos 3 s y se puede saltar tocándolo.
+  (function () {
+    var el = document.getElementById('intro');
+    if (!el) return;
+    var quitado = false;
+    function quitar() {
+      if (quitado) return; quitado = true;
+      el.classList.add('fuera');
+      setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 600);
+    }
+    el.addEventListener('click', quitar);
+    setTimeout(quitar, 3200);
+  })();
+
   document.addEventListener('DOMContentLoaded', iniciar);
 })();

@@ -137,3 +137,9 @@ form button { flex:none; width:34%; padding:0 4px; border:0; background:var(--ca
 .msg.sos .origen { color:#ff9a8d; }
 .c64 .ph { font-size:14px; white-space:nowrap; }
 .codigo-num { font-size:17px; letter-spacing:.04em; }
+
+/* Pantalla de inicio con el GIF */
+#intro{position:fixed;inset:0;z-index:9999;background:#090f11;display:flex;align-items:center;justify-content:center;transition:opacity .45s ease}
+#intro{overflow:hidden}
+#intro img{width:165%;max-width:none;height:auto;display:block;flex:none;-webkit-mask-image:linear-gradient(to bottom,transparent,#000 7%,#000 95%,transparent);mask-image:linear-gradient(to bottom,transparent,#000 7%,#000 95%,transparent)}
+#intro.fuera{opacity:0;pointer-events:none}
