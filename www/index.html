@@ -29,7 +29,11 @@
   <main id="lista" aria-live="polite"></main>
 
   <form id="form" autocomplete="off">
-    <input id="texto" type="text" maxlength="200" placeholder="> transmitir mensaje" enterkeyhint="send">
+    <div class="c64" id="c64">
+      <div class="ready">READY.</div>
+      <div class="linea"><div class="txt"><span id="antes"></span><span class="cursor"></span><span id="despues"></span><span id="ph" class="ph">TRANSMITIR MENSAJE</span></div></div>
+      <input id="texto" type="text" maxlength="200" enterkeyhint="send" aria-label="Escribe un mensaje" autocapitalize="sentences" spellcheck="false">
+    </div>
     <button type="submit" id="enviar">Transmitir</button>
   </form>
 

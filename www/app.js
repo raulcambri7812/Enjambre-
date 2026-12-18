@@ -300,6 +300,17 @@
     }
   }
 
+  // ------------------------------------------------------------ pantalla Commodore
+  function sincronizarPantalla() {
+    var campo = $('texto');
+    var v = campo.value;
+    var pos = campo.selectionStart;
+    if (pos === null || pos === undefined) pos = v.length;
+    $('antes').textContent = v.slice(0, pos);
+    $('despues').textContent = v.slice(pos);
+    $('c64').classList.toggle('escrito', v.length > 0);
+  }
+
   // ------------------------------------------------------------ arranque
   function iniciar() {
     historial.forEach(function (m) { vistos.add(m.id); pintarMensaje(m); });
@@ -322,7 +333,15 @@
       var campo = $('texto');
       enviar(campo.value);
       campo.value = '';
+      sincronizarPantalla();
     });
+    var campoTxt = $('texto');
+    ['input', 'keyup', 'click', 'select', 'touchend'].forEach(function (ev) {
+      campoTxt.addEventListener(ev, function () { setTimeout(sincronizarPantalla, 0); });
+    });
+    campoTxt.addEventListener('focus', function () { $('c64').classList.add('foco'); sincronizarPantalla(); });
+    campoTxt.addEventListener('blur', function () { $('c64').classList.remove('foco'); });
+    sincronizarPantalla();
 
     window.addEventListener('online', function () { enLinea = true; pintarEstado(); vaciarSalida(); });
     window.addEventListener('offline', function () { enLinea = false; pintarEstado(); });
