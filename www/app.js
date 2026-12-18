@@ -19,6 +19,18 @@
     set: function (k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* sin almacenamiento */ } }
   };
 
+  // Si algo falla en el teléfono, se muestra en pantalla (no solo en la consola).
+  var erroresJS = [];
+  function reportarError(donde, e) {
+    var m = donde + ': ' + ((e && (e.message || e.reason && e.reason.message)) || String(e && e.reason || e));
+    if (erroresJS.indexOf(m) < 0) erroresJS.push(m);
+    var a = document.getElementById('aviso');
+    if (a) { a.hidden = false; a.textContent = 'ERROR ' + erroresJS.slice(-3).join(' | '); }
+  }
+  window.addEventListener('error', function (ev) { reportarError('js', ev.error || ev.message); });
+  window.addEventListener('unhandledrejection', function (ev) { reportarError('promesa', ev); });
+  function seguro(donde, fn) { try { return fn(); } catch (e) { reportarError(donde, e); } }
+
   // ---------------------------------------------------------------- estado
   var Cap = window.Capacitor;
   var nativo = !!(Cap && Cap.isNativePlatform && Cap.isNativePlatform());
@@ -225,7 +237,7 @@
     }
     $('btn-nick').textContent = '@' + nick;
 
-    var textoAviso = [avisos.bt, avisos.net].filter(Boolean).join(' ');
+    var textoAviso = [erroresJS.length ? 'ERROR ' + erroresJS.slice(-3).join(' | ') : '', avisos.bt, avisos.net].filter(Boolean).join(' ');
     $('aviso').hidden = !textoAviso;
     $('aviso').textContent = textoAviso;
   }
@@ -792,9 +804,9 @@
     window.addEventListener('online', function () { enLinea = true; pintarEstado(); vaciarSalida(); });
     window.addEventListener('offline', function () { enLinea = false; pintarEstado(); });
 
-    window.Mapa.iniciar($('mapa'), nodosVisibles, function (id) { abrirConversacion(id); });
-    configurarBotonSOS();
-    configurarEscuchasBT();
+    seguro('mapa', function () { window.Mapa.iniciar($('mapa'), nodosVisibles, function (id) { abrirConversacion(id); }); });
+    seguro('sos', configurarBotonSOS);
+    seguro('bluetooth', configurarEscuchasBT);
     pintarEstado();
     pintarBadge();
     pintarLista();
@@ -811,8 +823,9 @@
         if (vista === 'privados') pintarContactos();
         if (vista === 'conv') pintarCabConv();
       }, 15000);
-    }).catch(function () {
-      avisos.net = 'Este teléfono no permite crear las llaves de cifrado. Los privados no están disponibles.';
+    }).catch(function (e) {
+      reportarError('inicio', e);
+      avisos.net = 'No arrancó: ' + ((e && e.message) || e);
       pintarEstado();
     });
   }
