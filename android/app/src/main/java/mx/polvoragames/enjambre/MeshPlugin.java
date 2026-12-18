@@ -126,6 +126,7 @@ public class MeshPlugin extends Plugin {
     private int nextTransferId = 0;
 
     private byte[] miId = null;                 // ID de este teléfono (8 bytes)
+    private byte[] grupoTag = null;             // etiqueta (4 bytes) del grupo privado; lo que no la lleva no es de mi grupo
     private byte[] anuncio = null;              // último anuncio firmado, para repetirlo en segundo plano
     private long ultimoAnuncio = 0;
     private boolean enPrimerPlano = true;
@@ -308,6 +309,17 @@ public class MeshPlugin extends Plugin {
         final byte[] b = id == null ? null : hexABytes(id);
         handler.post(() -> {
             miId = (b != null && b.length == 8) ? b : null;
+            call.resolve();
+        });
+    }
+
+    /** La app dice cuál es la etiqueta de su grupo: los paquetes públicos de otros grupos se reenvían pero no se entregan ni notifican. */
+    @PluginMethod
+    public void setGrupo(PluginCall call) {
+        final String tag = call.getString("tag", "");
+        final byte[] b = tag == null ? null : hexABytes(tag);
+        handler.post(() -> {
+            grupoTag = (b != null && b.length == 4) ? b : null;
             call.resolve();
         });
     }
@@ -787,26 +799,32 @@ public class MeshPlugin extends Plugin {
         int tipo = packet[18] & 0xFF;
         byte[] payload = Arrays.copyOfRange(packet, HEADER_SIZE, packet.length);
 
-        JSObject o = new JSObject();
-        o.put("msgId", idHex);
-        o.put("ts", ts);
-        o.put("tipo", tipo);
-        o.put("payload", Base64.encodeToString(payload, Base64.NO_WRAP));
-        o.put("saltos", Math.max(1, INITIAL_TTL + 1 - ttl));
-        o.put("recibido", System.currentTimeMillis());
-        notifyListeners("message", o);
+        // Chat, SOS y anuncios van cifrados con la llave del grupo y empiezan con su etiqueta.
+        boolean ajeno = (tipo == 0 || tipo == 1 || tipo == 2) && grupoTag != null
+            && !(payload.length >= 4 && Arrays.equals(Arrays.copyOfRange(payload, 0, 4), grupoTag));
 
         boolean paraMi = tipo == 3 && miId != null && payload.length >= 8
             && Arrays.equals(Arrays.copyOfRange(payload, 0, 8), miId);
 
-        // Guardar lo que importa por si la pantalla está apagada y la app no puede procesarlo ahora
-        if (tipo == 0 || tipo == 1 || paraMi) {
-            buffer.addLast(o);
-            while (buffer.size() > BUFFER_MAX) buffer.pollFirst();
-        }
-        if (!enPrimerPlano) {
-            if (tipo == 1) notificarSOS(payload);
-            else if (paraMi) notificar("Mensaje privado", "Tienes un mensaje cifrado nuevo", NOTIF_PRIVADO);
+        if (!ajeno) {
+            JSObject o = new JSObject();
+            o.put("msgId", idHex);
+            o.put("ts", ts);
+            o.put("tipo", tipo);
+            o.put("payload", Base64.encodeToString(payload, Base64.NO_WRAP));
+            o.put("saltos", Math.max(1, INITIAL_TTL + 1 - ttl));
+            o.put("recibido", System.currentTimeMillis());
+            notifyListeners("message", o);
+
+            // Guardar lo que importa por si la pantalla está apagada y la app no puede procesarlo ahora
+            if (tipo == 0 || tipo == 1 || paraMi) {
+                buffer.addLast(o);
+                while (buffer.size() > BUFFER_MAX) buffer.pollFirst();
+            }
+            if (!enPrimerPlano) {
+                if (tipo == 1) notificarSOS(payload);
+                else if (paraMi) notificar("Mensaje privado", "Tienes un mensaje cifrado nuevo", NOTIF_PRIVADO);
+            }
         }
 
         if (ttl > 1 && !paraMi) {

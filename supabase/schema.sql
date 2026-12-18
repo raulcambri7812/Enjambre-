@@ -61,3 +61,9 @@ create policy "subir adjuntos enjambre" on storage.objects
 --   $$ delete from public.paquetes where creado < now() - interval '2 days' $$);
 -- select cron.schedule('limpiar-identidades', '30 * * * *',
 --   $$ delete from public.identidades where actualizado < now() - interval '2 days' $$);
+
+
+-- v8: grupos privados. Cada grupo usa un canal con nombre derivado de su código; el contenido va cifrado.
+alter table public.identidades add column if not exists canal text;
+create index if not exists identidades_canal_idx on public.identidades (canal);
+create index if not exists paquetes_canal_para_idx on public.paquetes (canal, para);

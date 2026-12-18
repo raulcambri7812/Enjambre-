@@ -165,3 +165,20 @@ form button { flex:none; width:34%; padding:0 4px; border:0; background:var(--ca
 .barra-adj .cancelar { padding:8px 12px; color:#ffb3a8; }
 .adj-estado { font:500 12px var(--mono); color:var(--suave); text-transform:uppercase; letter-spacing:.04em; }
 @keyframes parpadeo { 50% { opacity:.65; } }
+
+/* Grupo privado: pantalla de entrada y del código */
+.chip-grupo { background:none; border:0; padding:0; cursor:pointer; text-align:left; }
+.chip-grupo::before { background:var(--caqui); box-shadow:0 0 8px rgba(230,207,112,.5); }
+.chip-grupo:active { color:var(--caqui); }
+.grupo { position:fixed; inset:0; z-index:8000; background:var(--bg); overflow-y:auto; padding:calc(24px + env(safe-area-inset-top)) 18px calc(24px + env(safe-area-inset-bottom)); display:flex; align-items:flex-start; justify-content:center; }
+.grupo-caja { width:100%; max-width:460px; display:flex; flex-direction:column; gap:12px; border:2px solid var(--borde); background:var(--panel); padding:20px 16px; }
+.grupo h2 { font:700 24px/1.1 var(--titulo); letter-spacing:.03em; text-transform:uppercase; margin:0; color:var(--caqui); }
+.grupo p { margin:0; color:var(--suave); font-size:14px; }
+.g-num { user-select:text; -webkit-user-select:text; font-size:26px; letter-spacing:.08em; text-align:center; padding:12px 6px; border:2px dashed var(--caqui); color:var(--caqui); }
+.g-btn { font:600 16px var(--titulo); letter-spacing:.06em; text-transform:uppercase; color:var(--txt); background:#1a1f14; border:2px solid var(--borde); padding:13px 10px; }
+.g-btn:active { background:#262c1c; }
+.g-fuerte { background:var(--caqui); color:#14160d; border-color:var(--caqui); }
+.g-fuerte:active { background:#cdb85f; }
+.g-label { font-size:13px; color:var(--suave); margin-top:6px; }
+.g-input { font:500 20px var(--mono); letter-spacing:.08em; text-transform:uppercase; color:var(--txt); background:#0a0d09; border:2px solid var(--borde); padding:12px 10px; text-align:center; }
+.g-input:focus { outline:none; border-color:var(--caqui); }

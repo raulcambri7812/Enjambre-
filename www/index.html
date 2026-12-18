@@ -23,6 +23,7 @@
     <div class="estado">
       <span id="est-bt" class="chip">Enlace BT: apagado</span>
       <span id="est-net" class="chip">Enlace red: apagado</span>
+      <button id="btn-grupo" type="button" class="chip chip-grupo" aria-label="Ver el código del grupo"></button>
     </div>
     <p id="aviso" class="aviso" hidden></p>
   </header>
@@ -75,6 +76,24 @@
     <button type="submit" id="enviar">Transmitir</button>
   </form>
   <div class="franja"></div>
+
+  <section id="grupo" class="grupo" hidden>
+    <div class="grupo-caja">
+      <h2 id="g-titulo"></h2>
+      <p id="g-texto"></p>
+      <div id="g-num" class="codigo-num g-num" data-g="nuevo ver"></div>
+      <button type="button" id="g-copiar" class="g-btn" data-g="nuevo ver">Copiar código</button>
+      <button type="button" id="g-compartir" class="g-btn" data-g="nuevo ver" hidden>Compartir código</button>
+      <button type="button" id="g-seguir" class="g-btn g-fuerte" data-g="nuevo">Entrar a este grupo</button>
+      <button type="button" id="g-crear" class="g-btn g-fuerte" data-g="entrada">Crear grupo nuevo</button>
+      <label class="g-label" data-g="entrada" for="g-codigo">O escribe el código que te dieron</label>
+      <input id="g-codigo" class="g-input" data-g="entrada" type="text" maxlength="40" placeholder="XXXX-XXXX-XXXX" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false">
+      <button type="button" id="g-entrar" class="g-btn g-fuerte" data-g="entrada">Entrar con código</button>
+      <button type="button" id="g-cambiar" class="g-btn" data-g="ver">Cambiar de grupo</button>
+      <button type="button" id="g-cerrar" class="g-btn" data-g="ver entrada-con-grupo">Cerrar</button>
+      <p id="g-error" class="aviso" hidden></p>
+    </div>
+  </section>
 
   <div id="visor" class="visor" hidden><img id="visor-img" alt="Foto"></div>
   <script src="vendor/capacitor.js"></script>

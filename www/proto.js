@@ -222,6 +222,45 @@
     });
   }
 
+  // ---------------------------------------------------------- grupo privado
+  // Del código del grupo salen tres cosas: el nombre del canal (no se puede revertir al código),
+  // una etiqueta corta para que Bluetooth ignore lo ajeno, y la llave que cifra todo lo del grupo.
+  var ALFABETO = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';   // sin I, O, 0, 1 para no confundirlas
+  function normalizarCodigo(c) { return String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+  function codigoNuevo() {
+    var r = aleatorio(12), s = '';
+    for (var i = 0; i < 12; i++) {
+      s += ALFABETO.charAt(r[i] & 31);
+      if (i % 4 === 3 && i < 11) s += '-';
+    }
+    return s;
+  }
+  function derivarGrupo(codigo) {
+    var norm = normalizarCodigo(codigo);
+    if (norm.length < 8) return Promise.reject(new Error('El código es muy corto (mínimo 8 letras o números).'));
+    return subtle.importKey('raw', enc.encode(norm), 'PBKDF2', false, ['deriveBits']).then(function (k) {
+      return subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: enc.encode('enjambre-grupo-v1'), iterations: 120000 }, k, 384);
+    }).then(function (bits) {
+      var u = new Uint8Array(bits);
+      return subtle.importKey('raw', u.slice(0, 32), 'AES-GCM', false, ['encrypt', 'decrypt']).then(function (clave) {
+        return { id: aHex(u.slice(32, 48)), tag: u.slice(32, 36), clave: clave };
+      });
+    });
+  }
+  // Lo público del grupo (chat, SOS, anuncios) viaja como [etiqueta 4][iv 12][cifrado]; el tipo va como dato autenticado.
+  function sellar(grupo, tipo, cuerpo) {
+    var iv = aleatorio(12);
+    return subtle.encrypt({ name: 'AES-GCM', iv: iv, additionalData: new Uint8Array([tipo]) }, grupo.clave, cuerpo).then(function (ct) {
+      return concat(grupo.tag, iv, new Uint8Array(ct));
+    });
+  }
+  function abrirGrupo(grupo, tipo, payload) {
+    if (!grupo || payload.length < 4 + 12 + 16) return Promise.resolve(null);
+    for (var i = 0; i < 4; i++) if (payload[i] !== grupo.tag[i]) return Promise.resolve(null);
+    return subtle.decrypt({ name: 'AES-GCM', iv: payload.slice(4, 16), additionalData: new Uint8Array([tipo]) }, grupo.clave, payload.slice(16))
+      .then(function (pt) { return new Uint8Array(pt); }, function () { return null; });
+  }
+
   // ---------------------------------------------------------- cuerpos públicos
   function cuerpoChat(nick, texto) {
     var nb = enc.encode(nick).slice(0, 60);
@@ -250,6 +289,7 @@
     cifrarPrivado: cifrarPrivado, cifrarObjeto: cifrarObjeto, cabeceraPrivado: cabeceraPrivado, abrirPrivado: abrirPrivado,
     claveCarga: claveCarga, cifrarAdjunto: cifrarAdjunto, abrirAdjunto: abrirAdjunto,
     codigoSeguridad: codigoSeguridad,
+    normalizarCodigo: normalizarCodigo, codigoNuevo: codigoNuevo, derivarGrupo: derivarGrupo, sellar: sellar, abrirGrupo: abrirGrupo,
     cuerpoChat: cuerpoChat, leerChat: leerChat, cuerpoSOS: cuerpoSOS, leerSOS: leerSOS
   };
 })(typeof window !== 'undefined' ? window : globalThis);

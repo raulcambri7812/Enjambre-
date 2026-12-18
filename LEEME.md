@@ -31,3 +31,14 @@ Chat con tres modos: **Internet** (Supabase), **Bluetooth** (malla sin internet)
 - Las llaves se guardan en el almacenamiento de la app, sin protección extra del teléfono.
 - Cualquiera con la clave de Supabase puede escribir en las tablas, sin moderación ni límites de uso.
 - El código Bluetooth y el servicio en segundo plano no se han probado en teléfonos reales: puede necesitar ajustes. Lo probado hasta ahora: el cifrado y las firmas (incluyendo mensajes alterados), la pantalla y el flujo completo con usuarios simulados.
+
+
+## Grupo privado (v8)
+- Ya no hay chat general abierto. Al abrir la app por primera vez se crea un grupo (código `XXXX-XXXX-XXXX`) o se entra con el código que te pasaron.
+- Del código (PBKDF2-SHA256, 120 000 vueltas) salen: el nombre secreto del canal de Internet, una etiqueta de 4 bytes y la llave AES-256-GCM del grupo.
+- Chat, SOS y anuncios (apodos y llaves) viajan cifrados con esa llave: `[etiqueta 4][iv 12][cifrado]`, con el tipo de paquete como dato autenticado.
+- Bluetooth: el plugin nativo recibe la etiqueta (`setGrupo`); lo público de otros grupos se reenvía pero no se entrega ni notifica.
+- Internet: `paquetes.canal` y `identidades.canal` llevan el id del grupo (ver `supabase/schema.sql`); cada teléfono solo escucha su canal.
+- Los privados siguen cifrados de punta a punta (ECDH); además quedan dentro del canal del grupo.
+- Cambiar de grupo borra del teléfono contactos y mensajes del grupo anterior.
+- Límite: quien tenga el código entra. Si se filtra, se crea otro grupo y se pasa el nuevo.

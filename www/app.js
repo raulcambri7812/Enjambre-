@@ -2,7 +2,6 @@
   'use strict';
 
   var CFG = window.MALLA_CONFIG || {};
-  var CANAL = CFG.CANAL || 'general';
   var MAX_HISTORIAL = 200;
   var TTL = 7;
   var T = window.Proto.TIPO;
@@ -50,6 +49,8 @@
   var modo = almacen.get('modo', 'ambos');            // 'internet' | 'bluetooth' | 'ambos'
   var nick = almacen.get('nick', '');
   var ident = null;                                    // mis llaves
+  var codigoGrupo = almacen.get('grupo', '');         // código del grupo privado (sin él no se conecta a nada)
+  var grupo = null;                                    // {id, tag, clave} derivado del código
   var contactos = almacen.get('contactos', {});       // id -> {id, nick, pubE, pubS, ts, visto, visto_bt, visto_net, saltos, verificado, lp}
   var noLeidos = almacen.get('noLeidos', {});
   var historiales = almacen.get('historiales', null);
@@ -339,7 +340,7 @@
     try { history.pushState({ enjambre: 1 }, ''); centinela = true; } catch (e) { /* nada */ }
   }
   function liberarCentinela() {
-    if (!centinela || vista !== 'general' || !$('visor').hidden) return;
+    if (!centinela || vista !== 'general' || !$('visor').hidden || !$('grupo').hidden) return;
     centinela = false; ignorarPop = true;
     try { history.back(); } catch (e) { ignorarPop = false; }
   }
@@ -351,10 +352,11 @@
   function alAtras() {
     centinela = false;
     if (ignorarPop) { ignorarPop = false; return; }
-    if (!$('visor').hidden) { cerrarVisor(); }
+    if (!$('grupo').hidden && codigoGrupo) { cerrarGrupo(); }
+    else if (!$('visor').hidden) { cerrarVisor(); }
     else if (vista === 'conv') irA('privados');
     else if (vista === 'mapa' || vista === 'privados') irA('general');
-    if (vista !== 'general' || !$('visor').hidden) asegurarCentinela();
+    if (vista !== 'general' || !$('visor').hidden || !$('grupo').hidden) asegurarCentinela();
   }
   window.addEventListener('popstate', alAtras);
 
@@ -490,17 +492,15 @@
       pintarEstado();
       return;
     }
-    if (!ident) return;
+    if (!ident || !grupo) return;
     if (!sb) sb = window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY, { auth: { persistSession: false } });
     if (canalRT) return;
-    // En modo "ambos" este teléfono hace de puente: escucha todos los privados para pasarlos a la malla.
-    var filtroPriv = (modo === 'ambos') ? 'canal=eq.privado' : 'para=eq.' + ident.id;
-    canalRT = sb.channel('enjambre')
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'paquetes', filter: 'canal=eq.' + CANAL },
+    // Todo lo del grupo (público y privado) vive en un canal con nombre secreto; en modo "ambos" los privados
+    // de otros miembros también se pasan a la malla.
+    canalRT = sb.channel('enjambre-' + grupo.id.slice(0, 8))
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'paquetes', filter: 'canal=eq.' + grupo.id },
         function (pl) { recibirFila(pl.new, true); })
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'paquetes', filter: filtroPriv },
-        function (pl) { recibirFila(pl.new, true); })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'identidades' },
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'identidades', filter: 'canal=eq.' + grupo.id },
         function (pl) { if (pl.new && pl.new.payload) recibirIdentidad(pl.new); })
       .subscribe(function (estado) {
         netConectado = (estado === 'SUBSCRIBED');
@@ -521,11 +521,11 @@
   }
 
   function cargarRecientes() {
-    sb.from('paquetes').select('*').eq('canal', CANAL).order('id', { ascending: false }).limit(30)
+    sb.from('paquetes').select('*').eq('canal', grupo.id).is('para', null).order('id', { ascending: false }).limit(30)
       .then(function (r) { if (r.data) r.data.reverse().forEach(function (f) { recibirFila(f, false); }); });
-    sb.from('paquetes').select('*').eq('para', ident.id).order('id', { ascending: false }).limit(50)
+    sb.from('paquetes').select('*').eq('canal', grupo.id).eq('para', ident.id).order('id', { ascending: false }).limit(50)
       .then(function (r) { if (r.data) r.data.reverse().forEach(function (f) { recibirFila(f, false); }); });
-    sb.from('identidades').select('*').gte('ts', Date.now() - DIEZ_MIN).limit(100)
+    sb.from('identidades').select('*').eq('canal', grupo.id).gte('ts', Date.now() - DIEZ_MIN).limit(100)
       .then(function (r) { if (r.data) r.data.forEach(function (f) { recibirIdentidad(f); }); });
   }
 
@@ -557,7 +557,7 @@
       if (!cab) return;
       para = cab.para;
     }
-    subirFila('paquetes', { msg_id: p.msgId, tipo: p.tipo, canal: p.tipo === T.PRIVADO ? 'privado' : CANAL, para: para, payload: p.b64, ts: p.ts });
+    subirFila('paquetes', { msg_id: p.msgId, tipo: p.tipo, canal: grupo.id, para: para, payload: p.b64, ts: p.ts });
   }
 
   function vaciarSalida() {
@@ -626,6 +626,7 @@
       vecinos = e.vecinos || 0;
       if (!e.anunciando) avisos.bt = 'Este teléfono no puede anunciarse por Bluetooth; solo se conectará a otros que sí.';
       if (ident) Mesh.setIdentidad({ id: ident.id }).catch(function () { });
+      if (grupo) Mesh.setGrupo({ tag: Proto.aHex(grupo.tag) }).catch(function () { });
       anunciar();
     }).catch(function (err) {
       btActivo = false;
@@ -640,8 +641,20 @@
   }
 
   // ------------------------------------------------------------ recibir
+  // Chat, SOS y anuncios llegan cifrados con la llave del grupo: si no abren, son de otro grupo y se ignoran.
+  // (p.b64 conserva el paquete cifrado tal cual, para reenviarlo sin tocarlo.)
   function alRecibir(via, p, enVivo) {
-    return procesar(via, p, enVivo).catch(function () { /* paquete dañado: se ignora */ });
+    if (!grupo) return Promise.resolve();
+    var listo;
+    if (p.tipo === T.PRIVADO) listo = Promise.resolve(p);
+    else if (p.tipo !== T.ANUNCIO && vistos.has(p.msgId)) return Promise.resolve();
+    else listo = Proto.abrirGrupo(grupo, p.tipo, p.payload).then(function (claro) {
+      if (!claro) return null;
+      p.payload = claro;
+      return p;
+    });
+    return listo.then(function (q) { return q ? procesar(via, q, enVivo) : null; })
+      .catch(function () { /* paquete dañado: se ignora */ });
   }
 
   function puente(via, p, enVivo) {
@@ -824,7 +837,7 @@
       c.lp = p.b64;
       marcarVisto(c, via, p);
       if (nuevo && modo === 'ambos') {
-        if (via === 'bt') subirFila('identidades', { id: a.id, payload: p.b64, ts: a.ts });
+        if (via === 'bt') subirFila('identidades', { id: a.id, canal: grupo.id, payload: p.b64, ts: a.ts });
         else if (via === 'net' && enVivo && btActivo && Mesh) {
           Mesh.send({ msgId: idAleatorio(), ts: a.ts, ttl: 5, tipo: T.ANUNCIO, payload: p.b64 }).catch(function () { });
         }
@@ -856,11 +869,25 @@
   // ------------------------------------------------------------ enviar
   function emitir(tipo, payload, op) {
     op = op || {};
-    var msgId = idAleatorio(), ts = Date.now(), b64 = Proto.aB64(payload);
+    var msgId = idAleatorio(), ts = Date.now();
     vistos.add(msgId);
-    var p = { msgId: msgId, ts: ts, tipo: tipo, payload: payload, b64: b64 };
+    var p = { msgId: msgId, ts: ts, tipo: tipo, payload: payload, b64: '' };
+    if (tipo === T.PRIVADO) {                      // ya viene cifrado de punta a punta
+      p.b64 = Proto.aB64(payload);
+      salir(p, op);
+    } else {                                       // lo público del grupo se cifra con la llave del grupo
+      Proto.sellar(grupo, tipo, payload).then(function (sellado) {
+        p.payload = sellado;
+        p.b64 = Proto.aB64(sellado);
+        salir(p, op);
+      }, function () { if (!op.silencio) sistema('No se pudo cifrar el mensaje para el grupo.'); });
+    }
+    return p;
+  }
+
+  function salir(p, op) {
     if (quiereBT && btActivo && Mesh) {
-      Mesh.send({ msgId: msgId, ts: ts, ttl: op.ttl || TTL, tipo: tipo, payload: b64 })
+      Mesh.send({ msgId: p.msgId, ts: p.ts, ttl: op.ttl || TTL, tipo: p.tipo, payload: p.b64 })
         .then(function (r) {
           window.Mapa.pulso('yo');
           if (!op.silencio && r && r.vecinos === 0 && !quiereNet) sistema('Nadie cerca por Bluetooth todavía: nadie recibió el mensaje.');
@@ -871,7 +898,6 @@
       if (!internetConfigurado()) { if (!op.silencio) sistema('Internet sin configurar: el mensaje no salió por Internet.'); }
       else subirPaquete(p);
     }
-    return p;
   }
 
   function enviarPublico(texto) {
@@ -997,7 +1023,10 @@
   function anunciar() {
     if (!ident) return;
     var ts = Date.now();
+    if (!grupo) return;
     Proto.armarAnuncio(ident, nick, ts).then(function (payload) {
+      return Proto.sellar(grupo, T.ANUNCIO, payload);
+    }).then(function (payload) {
       var b64 = Proto.aB64(payload);
       if (quiereBT && btActivo && Mesh) {
         var id = idAleatorio();
@@ -1005,7 +1034,7 @@
         Mesh.send({ msgId: id, ts: ts, ttl: 5, tipo: T.ANUNCIO, payload: b64 }).catch(function () { });
         Mesh.setAnuncio({ payload: b64 }).catch(function () { });
       }
-      if (quiereNet && internetConfigurado()) subirFila('identidades', { id: ident.id, payload: b64, ts: ts });
+      if (quiereNet && internetConfigurado()) subirFila('identidades', { id: ident.id, canal: grupo.id, payload: b64, ts: ts });
     });
   }
 
@@ -1069,6 +1098,102 @@
     $('antes').textContent = v.slice(0, pos);
     $('despues').textContent = v.slice(pos);
     $('c64').classList.toggle('escrito', v.length > 0);
+  }
+
+  // ------------------------------------------------------------ grupo privado
+  var gModo = 'entrada', gCodigoNuevo = '';
+  function formatearCodigo(c) { return Proto.normalizarCodigo(c).replace(/(.{4})(?=.)/g, '$1-'); }
+
+  function pintarChipGrupo() {
+    var b = $('btn-grupo');
+    var n = Proto.normalizarCodigo(codigoGrupo);
+    b.textContent = n ? 'Grupo: ····' + n.slice(-4) : 'Sin grupo';
+  }
+
+  function mostrarGrupo(modoG) {
+    gModo = modoG;
+    var g = $('grupo');
+    g.hidden = false;
+    var nodos = g.querySelectorAll('[data-g]');
+    for (var i = 0; i < nodos.length; i++) {
+      var m = nodos[i].getAttribute('data-g').split(' ');
+      var ver = m.indexOf(modoG) >= 0 || (modoG === 'entrada' && !!codigoGrupo && m.indexOf('entrada-con-grupo') >= 0);
+      nodos[i].hidden = !ver;
+    }
+    $('g-compartir').hidden = $('g-compartir').hidden || !navigator.share || modoG === 'entrada';
+    if (modoG === 'entrada') {
+      $('g-titulo').textContent = codigoGrupo ? 'Cambiar de grupo' : 'Grupo privado';
+      $('g-texto').textContent = codigoGrupo
+        ? 'Al cambiar de grupo se borran de este teléfono los contactos y los mensajes del grupo actual.'
+        : 'Enjambre ya no tiene chat abierto. Solo ven y leen tus mensajes quienes tengan el código de tu grupo. Crea uno nuevo o escribe el que te pasaron.';
+      $('g-codigo').value = '';
+    } else if (modoG === 'nuevo') {
+      $('g-titulo').textContent = 'Tu código de grupo';
+      $('g-texto').textContent = 'Pásalo en persona o por un medio de confianza. Quien lo tenga puede entrar y leer todo. Si se filtra, crea otro grupo.';
+      $('g-num').textContent = gCodigoNuevo;
+    } else {
+      $('g-titulo').textContent = 'Código del grupo';
+      $('g-texto').textContent = 'Compártelo solo con quien quieras dentro. Todo lo del grupo va cifrado con este código.';
+      $('g-num').textContent = formatearCodigo(codigoGrupo);
+    }
+    $('g-error').hidden = true;
+    if (codigoGrupo) asegurarCentinela();
+  }
+
+  function cerrarGrupo() {
+    if (!codigoGrupo) return;
+    $('grupo').hidden = true;
+    liberarCentinela();
+  }
+
+  function errorGrupo(t) { $('g-error').hidden = false; $('g-error').textContent = t; }
+
+  function textoCodigo() { return gModo === 'nuevo' ? gCodigoNuevo : formatearCodigo(codigoGrupo); }
+
+  function copiarCodigo() {
+    var t = textoCodigo();
+    var ok = function () { $('g-copiar').textContent = 'Copiado'; setTimeout(function () { $('g-copiar').textContent = 'Copiar código'; }, 1500); };
+    var plan = function () {
+      try {
+        var r = document.createRange(); r.selectNodeContents($('g-num'));
+        var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r);
+        if (document.execCommand('copy')) ok();
+      } catch (e) { /* queda seleccionado para copiarlo a mano */ }
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(ok, plan); else plan();
+  }
+
+  function guardarGrupo(codigo) {
+    var norm = Proto.normalizarCodigo(codigo), viejo = Proto.normalizarCodigo(codigoGrupo);
+    Proto.derivarGrupo(norm).then(function () {
+      if (viejo && viejo === norm) { cerrarGrupo(); return; }
+      if (viejo) {                                    // otro grupo: nada del anterior se queda en este teléfono
+        ['contactos', 'noLeidos', 'historiales', 'envios', 'valija', 'porLeer'].forEach(function (k) { try { localStorage.removeItem(k); } catch (e) { /* nada */ } });
+      } else {                                        // primera vez: se va el historial del antiguo chat abierto
+        historiales.general = [];
+        almacen.set('historiales', historiales);
+      }
+      almacen.set('grupo', formatearCodigo(norm));
+      try { sessionStorage.setItem('sinIntro', '1'); } catch (e) { /* nada */ }
+      var fin = function () { location.reload(); };
+      if (Mesh && btActivo) Mesh.stop().then(fin, fin); else fin();
+    }, function (e) { errorGrupo((e && e.message) || 'Código no válido.'); });
+  }
+
+  function configurarGrupo() {
+    $('btn-grupo').addEventListener('click', function () { if (codigoGrupo) mostrarGrupo('ver'); else mostrarGrupo('entrada'); });
+    $('g-crear').addEventListener('click', function () { gCodigoNuevo = Proto.codigoNuevo(); mostrarGrupo('nuevo'); });
+    $('g-seguir').addEventListener('click', function () { guardarGrupo(gCodigoNuevo); });
+    $('g-entrar').addEventListener('click', function () { guardarGrupo($('g-codigo').value); });
+    $('g-codigo').addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); guardarGrupo($('g-codigo').value); } });
+    $('g-copiar').addEventListener('click', copiarCodigo);
+    $('g-compartir').addEventListener('click', function () {
+      try { navigator.share({ text: 'Entra a mi grupo privado de Enjambre con este código: ' + textoCodigo() }); } catch (e) { /* cancelado */ }
+    });
+    $('g-cambiar').addEventListener('click', function () { mostrarGrupo('entrada'); });
+    $('g-cerrar').addEventListener('click', function () { if (gModo === 'entrada' && codigoGrupo) mostrarGrupo('ver'); else cerrarGrupo(); });
+    if (navigator.share) $('g-compartir').hidden = false;
+    pintarChipGrupo();
   }
 
   // ------------------------------------------------------------ borrado total
@@ -1147,6 +1272,7 @@
     window.addEventListener('online', function () { enLinea = true; pintarEstado(); vaciarSalida(); });
     window.addEventListener('offline', function () { enLinea = false; pintarEstado(); });
 
+    seguro('grupo', configurarGrupo);
     seguro('mapa', function () { window.Mapa.iniciar($('mapa'), nodosVisibles, function (id) { abrirConversacion(id); }); });
     seguro('sos', configurarBotonSOS);
     seguro('bluetooth', configurarEscuchasBT);
@@ -1159,7 +1285,14 @@
     var listo = g ? Promise.resolve(g) : Proto.nuevaIdentidad().then(function (n) { almacen.set('identidad', n); return n; });
     listo.then(Proto.cargarIdentidad).then(function (idn) {
       ident = idn;
-      return aplicarModo();
+      if (!codigoGrupo) {                              // sin grupo no se conecta a nada: primero el código
+        mostrarGrupo('entrada');
+        return new Promise(function () { });           // la página se recarga al entrar al grupo
+      }
+      return Proto.derivarGrupo(codigoGrupo).then(function (g) {
+        grupo = g;
+        return aplicarModo();
+      });
     }).then(function () {
       temporizadorAnuncio = setInterval(anunciar, 60000);
       limpiarEnvios();
@@ -1179,6 +1312,7 @@
   (function () {
     var el = document.getElementById('intro');
     if (!el) return;
+    try { if (sessionStorage.getItem('sinIntro')) { sessionStorage.removeItem('sinIntro'); el.parentNode.removeChild(el); return; } } catch (e) { /* nada */ }
     var quitado = false;
     function quitar() {
       if (quitado) return; quitado = true;
