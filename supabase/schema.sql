@@ -1,4 +1,4 @@
--- Tabla de mensajes para el modo Internet de Malla Chat.
+-- Tabla de mensajes para el modo Internet de Enjambre.
 -- Ejecutar una vez en el SQL Editor de tu proyecto de Supabase.
 
 create table if not exists public.mensajes (

@@ -1,4 +1,4 @@
-package mx.polvoragames.mallachat;
+package mx.polvoragames.enjambre;
 
 import android.os.Bundle;
 import com.getcapacitor.BridgeActivity;

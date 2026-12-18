@@ -1,4 +1,4 @@
-# Malla Chat (nombre de trabajo)
+# Enjambre (nombre de trabajo)
 
 Chat con tres modos: **Internet** (Supabase), **Bluetooth** (malla sin internet) y **Ambos** (puente entre los dos).
 

@@ -1,4 +1,4 @@
-package mx.polvoragames.mallachat;
+package mx.polvoragames.enjambre;
 
 import android.Manifest;
 import android.annotation.SuppressLint;
@@ -175,7 +175,7 @@ public class MeshPlugin extends Plugin {
             ok = getPermissionState("location") == com.getcapacitor.PermissionState.GRANTED;
         }
         if (!ok) {
-            call.reject("Sin permiso de Bluetooth. Actívalo en Ajustes > Apps > Malla Chat > Permisos.");
+            call.reject("Sin permiso de Bluetooth. Actívalo en Ajustes > Apps > Enjambre > Permisos.");
             return;
         }
         iniciar(call);
