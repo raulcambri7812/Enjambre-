@@ -51,6 +51,20 @@
     try { return new Date(ts).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; }
   }
 
+  function icono(tipo) {
+    var NS = 'http://www.w3.org/2000/svg';
+    var svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    function trazo(d) { var p = document.createElementNS(NS, 'path'); p.setAttribute('d', d); svg.appendChild(p); }
+    if (tipo === 'bt') {
+      trazo('M6.5 7.5L17 17l-5 5V2l5 5L6.5 16.5');
+    } else {
+      trazo('M9 2h6v5H9zM2 17h6v5H2zM16 17h6v5h-6zM12 7v5M5 17v-5h14v5');
+    }
+    return svg;
+  }
+
   function pintarMensaje(m) {
     var lista = $('lista');
     var d = document.createElement('div');
@@ -76,7 +90,10 @@
     if (via) {
       var o = document.createElement('div');
       o.className = 'origen';
-      o.textContent = via;
+      o.appendChild(icono(m.via));
+      var ot = document.createElement('span');
+      ot.textContent = via;
+      o.appendChild(ot);
       d.appendChild(o);
     }
     lista.appendChild(d);
