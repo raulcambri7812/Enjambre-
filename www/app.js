@@ -23,7 +23,12 @@
   var Cap = window.Capacitor;
   var nativo = !!(Cap && Cap.isNativePlatform && Cap.isNativePlatform());
   var Mesh = nativo ? Cap.registerPlugin('Mesh') : null;
-  var Geo = nativo ? Cap.registerPlugin('Geolocation') : null;
+  // Ubicación del propio WebView (el permiso lo pide el plugin Mesh al iniciar).
+  var Geo = (navigator.geolocation) ? {
+    getCurrentPosition: function (o) {
+      return new Promise(function (ok, mal) { navigator.geolocation.getCurrentPosition(ok, mal, o); });
+    }
+  } : null;
 
   var modo = almacen.get('modo', 'ambos');            // 'internet' | 'bluetooth' | 'ambos'
   var nick = almacen.get('nick', '');
