@@ -58,6 +58,14 @@
     <p id="sin-contactos" class="sin-contactos">Aquí aparecen las personas con Enjambre que tengas cerca o conectadas. Toca una para escribirle en privado, con cifrado de punta a punta.</p>
   </section>
 
+  <div id="barra-adj" class="barra-adj" hidden>
+    <button type="button" id="btn-foto">Foto</button>
+    <button type="button" id="btn-voz">Voz</button>
+    <button type="button" id="btn-cancelar-voz" class="cancelar" hidden aria-label="Cancelar grabación">&#10005;</button>
+    <span id="adj-estado" class="adj-estado"></span>
+    <input type="file" id="archivo" accept="image/*" hidden>
+  </div>
+
   <form id="form" autocomplete="off">
     <div class="c64" id="c64">
       <div class="ready">READY.</div>
@@ -68,6 +76,7 @@
   </form>
   <div class="franja"></div>
 
+  <div id="visor" class="visor" hidden><img id="visor-img" alt="Foto"></div>
   <script src="vendor/capacitor.js"></script>
   <script src="config.js"></script>
   <script src="vendor/supabase.js"></script>

@@ -153,16 +153,22 @@
     return p;
   }
 
-  // [para 8][de 8][iv 12][texto cifrado + etiqueta]
-  function cifrarPrivado(ident, idDest, pubEDest, nick, texto, ts) {
+  // [para 8][de 8][iv 12][contenido cifrado + etiqueta]
+  // El contenido es un objeto: {n: apodo, ts, i: id del mensaje, t: texto, k: clase, ...}
+  //   k ausente = texto · 'a' = acuse (entregado/leído) · 'f' = foto · 'v' = nota de voz
+  function cifrarObjeto(ident, idDest, pubEDest, obj) {
     return claveCompartida(ident, idDest, pubEDest).then(function (k) {
       var iv = aleatorio(12);
       var cab = concat(deHex(idDest), deHex(ident.id));
-      var plano = enc.encode(JSON.stringify({ n: nick, t: texto, ts: ts }));
+      var plano = enc.encode(JSON.stringify(obj));
       return subtle.encrypt({ name: 'AES-GCM', iv: iv, additionalData: cab }, k, plano).then(function (ct) {
         return concat(cab, iv, new Uint8Array(ct));
       });
     });
+  }
+
+  function cifrarPrivado(ident, idDest, pubEDest, nick, texto, ts) {
+    return cifrarObjeto(ident, idDest, pubEDest, { n: nick, t: texto, ts: ts });
   }
 
   function cabeceraPrivado(payload) {
@@ -170,14 +176,37 @@
     return { para: aHex(payload.slice(0, 8)), de: aHex(payload.slice(8, 16)) };
   }
 
+  // Identifica un mensaje privado aunque se reenvíe con otro número de paquete.
+  function claveCarga(payload) { return aHex(payload.slice(0, 28)); }
+
   function abrirPrivado(ident, payload, idDe_, pubEDe) {
     return claveCompartida(ident, idDe_, pubEDe).then(function (k) {
       var cab = payload.slice(0, 16), iv = payload.slice(16, 28), ct = payload.slice(28);
       return subtle.decrypt({ name: 'AES-GCM', iv: iv, additionalData: cab }, k, ct);
     }).then(function (plano) {
       var o = JSON.parse(dec.decode(plano));
-      return { nick: String(o.n || ''), text: String(o.t || ''), ts: Number(o.ts) || Date.now() };
+      return { nick: String(o.n || ''), text: String(o.t || ''), ts: Number(o.ts) || Date.now(), o: o };
     });
+  }
+
+  // ---------------------------------------------------------- adjuntos (fotos y voz)
+  // Cada adjunto se cifra con su propia llave aleatoria. Al servidor solo llega texto ilegible;
+  // la llave viaja dentro del mensaje privado, que va cifrado de punta a punta.
+  function cifrarAdjunto(bytes) {
+    var iv = aleatorio(12);
+    return subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']).then(function (k) {
+      return subtle.exportKey('raw', k).then(function (raw) {
+        return subtle.encrypt({ name: 'AES-GCM', iv: iv }, k, bytes).then(function (ct) {
+          return { datos: new Uint8Array(ct), llave: aB64(new Uint8Array(raw)), iv: aB64(iv) };
+        });
+      });
+    });
+  }
+
+  function abrirAdjunto(datos, llaveB64, ivB64) {
+    return subtle.importKey('raw', deB64(llaveB64), { name: 'AES-GCM' }, false, ['decrypt']).then(function (k) {
+      return subtle.decrypt({ name: 'AES-GCM', iv: deB64(ivB64) }, k, datos);
+    }).then(function (b) { return new Uint8Array(b); });
   }
 
   // Código para comparar en persona y confirmar que nadie se metió en medio.
@@ -218,7 +247,8 @@
     TIPO: TIPO, aB64: aB64, deB64: deB64, aHex: aHex, deHex: deHex,
     nuevaIdentidad: nuevaIdentidad, cargarIdentidad: cargarIdentidad,
     armarAnuncio: armarAnuncio, leerAnuncio: leerAnuncio,
-    cifrarPrivado: cifrarPrivado, cabeceraPrivado: cabeceraPrivado, abrirPrivado: abrirPrivado,
+    cifrarPrivado: cifrarPrivado, cifrarObjeto: cifrarObjeto, cabeceraPrivado: cabeceraPrivado, abrirPrivado: abrirPrivado,
+    claveCarga: claveCarga, cifrarAdjunto: cifrarAdjunto, abrirAdjunto: abrirAdjunto,
     codigoSeguridad: codigoSeguridad,
     cuerpoChat: cuerpoChat, leerChat: leerChat, cuerpoSOS: cuerpoSOS, leerSOS: leerSOS
   };

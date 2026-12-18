@@ -28,7 +28,7 @@
     if (a) { a.hidden = false; a.textContent = 'ERROR ' + erroresJS.slice(-3).join(' | '); }
   }
   window.addEventListener('error', function (ev) { reportarError('js', ev.error || ev.message); });
-  window.addEventListener('unhandledrejection', function (ev) { reportarError('promesa', ev); });
+  window.addEventListener('unhandledrejection', function (ev) { if (window.console) console.warn('promesa rechazada', ev && ev.reason); });
   function seguro(donde, fn) { try { return fn(); } catch (e) { reportarError(donde, e); } }
 
   // ---------------------------------------------------------------- estado
@@ -60,6 +60,11 @@
   var convId = null;
   var vistos = new Set();
   var pendientes = {};                                 // id remitente -> paquetes privados esperando su llave
+  var envios = almacen.get('envios', {});             // mis privados sin acuse de entrega: id -> {para, b64, ts, n, ultimo}
+  var valija = almacen.get('valija', {});             // privados de otros que llevo conmigo para entregarlos después
+  var porLeer = almacen.get('porLeer', {});           // id contacto -> ids recibidos que aún no marco como leídos
+  var cacheAdj = {};                                  // ruta del adjunto -> url ya descifrada
+  var TRES_DIAS = 3 * 24 * 3600 * 1000, DOCE_H = 12 * 3600 * 1000;
 
   var quiereBT = false, quiereNet = false;
   var btActivo = false, vecinos = 0;
@@ -120,6 +125,7 @@
     var esPriv = m.tipo === 'priv';
     var claseVia = esSOS ? 'sos' : (m.via === 'yo' ? 'yo' : (esPriv ? 'via-priv' : 'via-' + m.via));
     d.className = 'msg ' + claseVia + (m.via === 'yo' && esPriv ? ' via-priv-yo' : '');
+    d.setAttribute('data-id', m.id);
     var cab = document.createElement('div');
     cab.className = 'cab';
     if (esSOS) {
@@ -137,10 +143,14 @@
     cab.appendChild(q);
     cab.appendChild(h);
     d.appendChild(cab);
-    var t = document.createElement('div');
-    t.className = 'cuerpo';
-    t.textContent = m.text;
-    d.appendChild(t);
+    if (m.adj) {
+      pintarAdjunto(m, d);
+    } else {
+      var t = document.createElement('div');
+      t.className = 'cuerpo';
+      t.textContent = m.text;
+      d.appendChild(t);
+    }
     if (esSOS && typeof m.lat === 'number' && typeof m.lon === 'number') {
       var a = document.createElement('a');
       a.href = 'https://www.google.com/maps?q=' + m.lat + ',' + m.lon;
@@ -166,10 +176,84 @@
       var ot = document.createElement('span');
       ot.textContent = via;
       o.appendChild(ot);
+      if (esPriv && m.via === 'yo') {
+        var es = document.createElement('span');
+        es.className = 'est est-' + (m.est || 'pen');
+        es.textContent = estTexto(m.est);
+        o.appendChild(es);
+      }
       d.appendChild(o);
     }
     lista.appendChild(d);
     lista.scrollTop = lista.scrollHeight;
+  }
+
+  function estTexto(e) { return e === 'lei' ? '✓✓ Leído' : (e === 'ent' ? '✓✓ Entregado' : '✓ Enviado'); }
+
+  function actualizarEstado(clave, id) {
+    var h = historiales[clave] || [], m = null;
+    for (var i = 0; i < h.length; i++) if (h[i].id === id) m = h[i];
+    var el = document.querySelector('#lista [data-id="' + id + '"] .est');
+    if (m && el) { el.className = 'est est-' + (m.est || 'pen'); el.textContent = estTexto(m.est); }
+  }
+
+  // ---- adjuntos: se descargan cifrados y se abren aquí, con la llave que venía en el mensaje privado
+  function descargarAdjunto(a) {
+    if (cacheAdj[a.u]) return Promise.resolve(cacheAdj[a.u]);
+    if (!internetConfigurado()) return Promise.reject(new Error('Internet sin configurar'));
+    return fetch(CFG.SUPABASE_URL + '/storage/v1/object/public/adjuntos/' + a.u).then(function (r) {
+      if (!r.ok) throw new Error('El archivo ya no está disponible');
+      return r.arrayBuffer();
+    }).then(function (b) {
+      return Proto.abrirAdjunto(new Uint8Array(b), a.kk, a.iv);
+    }).then(function (bytes) {
+      var url = URL.createObjectURL(new Blob([bytes], { type: a.m || 'application/octet-stream' }));
+      cacheAdj[a.u] = url;
+      return url;
+    });
+  }
+
+  function pintarAdjunto(m, d) {
+    var a = m.adj, caja = document.createElement('div');
+    caja.className = 'adj adj-' + a.k;
+    var info = document.createElement('div');
+    info.className = 'adj-info';
+    caja.appendChild(info);
+    function mostrarArchivo(url) {
+      info.textContent = '';
+      if (a.k === 'f') {
+        var im = document.createElement('img');
+        im.src = url; im.alt = 'Foto';
+        im.addEventListener('click', function () { $('visor-img').src = url; $('visor').hidden = false; });
+        caja.appendChild(im);
+      } else {
+        var au = document.createElement('audio');
+        au.controls = true; au.preload = 'metadata'; au.src = url;
+        caja.appendChild(au);
+        if (a.d) info.textContent = 'Nota de voz · ' + a.d + ' s';
+      }
+    }
+    function cargar() {
+      info.textContent = 'Descargando…';
+      descargarAdjunto(a).then(mostrarArchivo, function (e) {
+        info.textContent = '';
+        var b = document.createElement('button');
+        b.type = 'button'; b.className = 'adj-btn';
+        b.textContent = 'Descargar (necesita Internet)';
+        b.addEventListener('click', function () { caja.removeChild(b); cargar(); });
+        caja.appendChild(b);
+      });
+    }
+    if (cacheAdj[a.u]) mostrarArchivo(cacheAdj[a.u]);
+    else if (internetConfigurado() && enLinea) cargar();
+    else {
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'adj-btn';
+      b.textContent = (a.k === 'f' ? 'Foto' : 'Nota de voz') + ' · descargar (necesita Internet)';
+      b.addEventListener('click', function () { caja.removeChild(b); cargar(); });
+      caja.appendChild(b);
+    }
+    d.appendChild(caja);
   }
 
   function sistema(texto) {
@@ -259,6 +343,7 @@
     $('vista-mapa').hidden = v !== 'mapa';
     $('vista-priv').hidden = v !== 'privados';
     $('cab-conv').hidden = v !== 'conv';
+    $('barra-adj').hidden = v !== 'conv';
     $('panel-codigo').hidden = true;
     window.Mapa.activar(v === 'mapa');
     $('ph').textContent = v === 'conv' ? 'MENSAJE PRIVADO' : 'TRANSMITIR MENSAJE';
@@ -334,6 +419,7 @@
     almacen.set('noLeidos', noLeidos);
     pintarBadge();
     irA('conv');
+    marcarLeidos(id);
   }
 
   function pintarCabConv() {
@@ -484,7 +570,10 @@
       vecinos = e.vecinos || 0;
       if (!btActivo && quiereBT) avisos.bt = 'El Bluetooth se apagó. Actívalo y cambia de modo para reiniciar la malla.';
       pintarEstado();
-      if (vecinos > anteriores) { clearTimeout(t); t = setTimeout(anunciar, 1500); }  // saludar a quien acaba de conectarse
+      if (vecinos > anteriores) {                                                 // saludar a quien acaba de conectarse
+        clearTimeout(t); t = setTimeout(anunciar, 1500);
+        setTimeout(function () { reenviarPendientes(true); entregarValija(); }, 4000);
+      }
       anteriores = vecinos;
     });
     document.addEventListener('visibilitychange', function () { if (!document.hidden) recuperar(); });
@@ -559,23 +648,128 @@
     } else if (p.tipo === T.PRIVADO) {
       var cab = Proto.cabeceraPrivado(p.payload);
       if (!cab) return Promise.resolve();
-      if (cab.para !== ident.id) { puente(via, p, enVivo); return Promise.resolve(); }
-      return abrirPrivadoRecibido(via, p, cab);
+      if (cab.para !== ident.id) { puente(via, p, enVivo); if (via === 'bt') guardarEnValija(p); return Promise.resolve(); }
+      return abrirPrivadoRecibido(via, p, cab, enVivo);
     }
     return Promise.resolve();
   }
 
-  function abrirPrivadoRecibido(via, p, cab) {
+  function abrirPrivadoRecibido(via, p, cab, enVivo) {
     var c = contactos[cab.de];
     if (!c || !c.pubE) {
       var lista = pendientes[cab.de] = pendientes[cab.de] || [];
-      if (lista.length < 20) lista.push({ via: via, p: p, cab: cab });
+      if (lista.length < 20) lista.push({ via: via, p: p, cab: cab, enVivo: enVivo });
       return Promise.resolve();
     }
     return Proto.abrirPrivado(ident, p.payload, cab.de, Proto.deB64(c.pubE)).then(function (m) {
-      mostrar('p:' + cab.de, { id: p.msgId, nick: c.nick || m.nick, text: m.text, ts: m.ts || p.ts, via: via, tipo: 'priv' });
+      var o = m.o;
+      if (o.k === 'a') { aplicarAcuse(cab.de, o); return; }
+      var id = o.i || p.msgId;
+      if (vistos.has(id)) {                       // repetido (reenvío): solo se vuelve a confirmar la entrega
+        if (enVivo && o.i) enviarAcuse(cab.de, 'e', [o.i]);
+        return;
+      }
+      var msg = { id: id, nick: c.nick || m.nick, ts: m.ts || p.ts, via: via, tipo: 'priv' };
+      if ((o.k === 'f' || o.k === 'v') && o.u && o.kk && o.iv) {
+        msg.adj = { k: o.k, u: String(o.u), kk: String(o.kk), iv: String(o.iv), m: String(o.m || ''), d: Number(o.d) || 0 };
+        msg.text = o.k === 'f' ? '[FOTO]' : '[NOTA DE VOZ]';
+      } else {
+        msg.text = m.text;
+      }
+      mostrar('p:' + cab.de, msg);
       window.Mapa.pulso(cab.de);
+      if (o.i) {
+        enviarAcuse(cab.de, 'e', [o.i]);
+        if (vista === 'conv' && convId === cab.de && !document.hidden) enviarAcuse(cab.de, 'l', [o.i]);
+        else {
+          var l = porLeer[cab.de] = (porLeer[cab.de] || []).concat([o.i]).slice(-50);
+          porLeer[cab.de] = l;
+          almacen.set('porLeer', porLeer);
+        }
+      }
     }, function () { /* no se pudo abrir: no era para este teléfono o fue alterado */ });
+  }
+
+  // Acuses: "e" = entregado, "l" = leído
+  function aplicarAcuse(de, o) {
+    var clave = 'p:' + de, h = historiales[clave] || [], ids = o.a || [], cambio = false;
+    h.forEach(function (m) {
+      if (m.via !== 'yo' || ids.indexOf(m.id) < 0) return;
+      var nuevo = (o.e === 'l') ? 'lei' : 'ent';
+      if (m.est === 'lei' || (m.est === 'ent' && nuevo === 'ent')) return;
+      m.est = nuevo; cambio = true;
+      actualizarEstado(clave, m.id);
+    });
+    var hubo = false;
+    ids.forEach(function (i) { if (envios[i]) { delete envios[i]; hubo = true; } });
+    if (hubo) almacen.set('envios', envios);
+    if (cambio) almacen.set('historiales', historiales);
+  }
+
+  function enviarAcuse(para, e, ids) {
+    var c = contactos[para];
+    if (!c || !c.pubE || !ident || !ids.length) return;
+    Proto.cifrarObjeto(ident, c.id, Proto.deB64(c.pubE), { n: nick, ts: Date.now(), i: idAleatorio(), k: 'a', e: e, a: ids })
+      .then(function (payload) { emitir(T.PRIVADO, payload, { silencio: true }); })
+      .catch(function () { /* nada */ });
+  }
+
+  function marcarLeidos(id) {
+    var l = porLeer[id];
+    if (!l || !l.length) return;
+    delete porLeer[id];
+    almacen.set('porLeer', porLeer);
+    enviarAcuse(id, 'l', l);
+  }
+
+  // ---- mensajes pendientes: si el otro no estaba, se reintenta cuando aparezca
+  function reenviarPendientes(forzar, para) {
+    if (!quiereBT || !btActivo || !Mesh || vecinos < 1) return;
+    var ahora = Date.now();
+    Object.keys(envios).forEach(function (i) {
+      var e = envios[i];
+      if (ahora - e.ts > TRES_DIAS || e.n >= 40) { delete envios[i]; return; }
+      if (para && e.para !== para) return;
+      if (!forzar && ahora - e.ultimo < 90000) return;
+      e.n++; e.ultimo = ahora;
+      // mismo contenido cifrado, número de paquete nuevo (para que la malla no lo descarte como repetido)
+      Mesh.send({ msgId: idAleatorio(), ts: ahora, ttl: TTL, tipo: T.PRIVADO, payload: e.b64 }).catch(function () { });
+    });
+    almacen.set('envios', envios);
+  }
+
+  function limpiarEnvios() {
+    var ahora = Date.now();
+    Object.keys(envios).forEach(function (i) { if (ahora - envios[i].ts > TRES_DIAS) delete envios[i]; });
+    Object.keys(valija).forEach(function (k) { if (ahora - valija[k].ts > DOCE_H) delete valija[k]; });
+    almacen.set('envios', envios);
+    almacen.set('valija', valija);
+  }
+
+  // ---- valija: llevo conmigo privados de otros (cifrados, no los puedo leer) y los suelto cuando conozco gente nueva
+  function guardarEnValija(p) {
+    var k = Proto.claveCarga(p.payload);
+    if (valija[k]) return;
+    var ks = Object.keys(valija);
+    if (ks.length >= 40) {
+      ks.sort(function (a, b) { return valija[a].ts - valija[b].ts; });
+      delete valija[ks[0]];
+    }
+    valija[k] = { b64: p.b64, ts: Date.now(), n: 0 };
+    almacen.set('valija', valija);
+  }
+
+  function entregarValija() {
+    if (!btActivo || !Mesh || vecinos < 1) return;
+    var ahora = Date.now(), enviados = 0;
+    Object.keys(valija).forEach(function (k) {
+      var v = valija[k];
+      if (ahora - v.ts > DOCE_H) { delete valija[k]; return; }
+      if (v.n >= 3 || enviados >= 10) return;
+      v.n++; enviados++;
+      Mesh.send({ msgId: idAleatorio(), ts: ahora, ttl: 3, tipo: T.PRIVADO, payload: v.b64 }).catch(function () { });
+    });
+    almacen.set('valija', valija);
   }
 
   function procesarAnuncio(via, p, enVivo) {
@@ -612,7 +806,7 @@
       var esperando = pendientes[a.id];
       if (esperando) {
         delete pendientes[a.id];
-        esperando.forEach(function (x) { abrirPrivadoRecibido(x.via, x.p, x.cab); });
+        esperando.forEach(function (x) { abrirPrivadoRecibido(x.via, x.p, x.cab, x.enVivo); });
       }
       if (Object.keys(contactos).length !== antes && vista === 'privados') pintarContactos();
     });
@@ -620,6 +814,11 @@
 
   function marcarVisto(c, via, p) {
     var t = p.recibido || Date.now();
+    var antesBT = c.visto_bt || 0;
+    if (via === 'bt' && t - antesBT > 120000) {
+      var cid = c.id;
+      setTimeout(function () { reenviarPendientes(true, cid); }, 2500);
+    }
     c.visto = Math.max(c.visto || 0, t);
     if (via === 'bt') { c.visto_bt = t; c.saltos = p.saltos || 1; }
     else c.visto_net = t;
@@ -637,12 +836,12 @@
       Mesh.send({ msgId: msgId, ts: ts, ttl: op.ttl || TTL, tipo: tipo, payload: b64 })
         .then(function (r) {
           window.Mapa.pulso('yo');
-          if (r && r.vecinos === 0 && !quiereNet) sistema('Nadie cerca por Bluetooth todavía: nadie recibió el mensaje.');
+          if (!op.silencio && r && r.vecinos === 0 && !quiereNet) sistema('Nadie cerca por Bluetooth todavía: nadie recibió el mensaje.');
         })
-        .catch(function (e) { sistema('Bluetooth: ' + ((e && e.message) || 'no se pudo enviar.')); });
+        .catch(function (e) { if (!op.silencio) sistema('Bluetooth: ' + ((e && e.message) || 'no se pudo enviar.')); });
     }
     if (quiereNet) {
-      if (!internetConfigurado()) sistema('Internet sin configurar: el mensaje no salió por Internet.');
+      if (!internetConfigurado()) { if (!op.silencio) sistema('Internet sin configurar: el mensaje no salió por Internet.'); }
       else subirPaquete(p);
     }
     return p;
@@ -653,14 +852,113 @@
     mostrar('general', { id: p.msgId, nick: nick, text: texto, ts: p.ts, via: 'yo', tipo: 'chat' });
   }
 
+  // Todo privado lleva un id propio (i) para poder confirmar entrega y evitar repetidos.
+  function enviarPrivadoObj(c, extra, vistaMsg) {
+    var ts = Date.now(), i = idAleatorio();
+    var o = { n: nick, ts: ts, i: i };
+    Object.keys(extra).forEach(function (k) { o[k] = extra[k]; });
+    return Proto.cifrarObjeto(ident, c.id, Proto.deB64(c.pubE), o).then(function (payload) {
+      var p = emitir(T.PRIVADO, payload);
+      envios[i] = { para: c.id, b64: p.b64, ts: ts, n: 0, ultimo: Date.now() };
+      almacen.set('envios', envios);
+      var m = { id: i, nick: nick, text: vistaMsg.text, ts: ts, via: 'yo', tipo: 'priv', est: 'pen' };
+      if (vistaMsg.adj) m.adj = vistaMsg.adj;
+      mostrar('p:' + c.id, m);
+    });
+  }
+
   function enviarPrivado(texto) {
     var c = contactos[convId];
     if (!c || !c.pubE || !ident) return;
-    var ts = Date.now();
-    Proto.cifrarPrivado(ident, c.id, Proto.deB64(c.pubE), nick, texto, ts).then(function (payload) {
-      var p = emitir(T.PRIVADO, payload);
-      mostrar('p:' + c.id, { id: p.msgId, nick: nick, text: texto, ts: p.ts, via: 'yo', tipo: 'priv' });
-    }).catch(function () { sistema('No se pudo cifrar el mensaje.'); });
+    enviarPrivadoObj(c, { t: texto }, { text: texto }).catch(function () { sistema('No se pudo cifrar el mensaje.'); });
+  }
+
+  // ---- fotos y notas de voz (solo por Internet)
+  function internetListo() { return quiereNet && internetConfigurado() && !!sb && enLinea; }
+
+  function avisoAdj(t) { $('adj-estado').textContent = t || ''; }
+
+  function enviarAdjunto(k, bytes, mime, dur) {
+    var c = contactos[convId];
+    if (!c || !c.pubE || !ident) return;
+    if (!internetListo()) { sistema('Las fotos y notas de voz solo viajan por Internet. Usa el modo Internet o Ambos y conéctate.'); return; }
+    avisoAdj('Cifrando y subiendo…');
+    Proto.cifrarAdjunto(bytes).then(function (r) {
+      var ruta = idAleatorio() + idAleatorio() + '.bin';
+      return sb.storage.from('adjuntos').upload(ruta, new Blob([r.datos], { type: 'application/octet-stream' }), { contentType: 'application/octet-stream', upsert: false })
+        .then(function (res) {
+          if (res.error) throw res.error;
+          return { k: k, u: ruta, kk: r.llave, iv: r.iv, m: mime, d: dur || 0 };
+        });
+    }).then(function (adj) {
+      cacheAdj[adj.u] = URL.createObjectURL(new Blob([bytes], { type: mime }));
+      var extra = { k: adj.k, u: adj.u, kk: adj.kk, iv: adj.iv, m: adj.m };
+      if (adj.d) extra.d = adj.d;
+      return enviarPrivadoObj(c, extra, { text: k === 'f' ? '[FOTO]' : '[NOTA DE VOZ]', adj: adj });
+    }).then(function () { avisoAdj(''); }, function (e) {
+      avisoAdj('');
+      sistema('No se pudo enviar el adjunto: ' + ((e && e.message) || 'error'));
+    });
+  }
+
+  function reducirFoto(file) {
+    return new Promise(function (ok, mal) {
+      var url = URL.createObjectURL(file), im = new Image();
+      im.onload = function () {
+        var max = 1280, w = im.naturalWidth, h = im.naturalHeight, s = Math.min(1, max / Math.max(w, h));
+        var cv = document.createElement('canvas');
+        cv.width = Math.max(1, Math.round(w * s)); cv.height = Math.max(1, Math.round(h * s));
+        cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height);   // al redibujar se pierde el EXIF (ubicación de la foto)
+        URL.revokeObjectURL(url);
+        cv.toBlob(function (b) {
+          if (!b) { mal(new Error('No se pudo procesar la foto')); return; }
+          b.arrayBuffer().then(function (ab) { ok(new Uint8Array(ab)); });
+        }, 'image/jpeg', 0.72);
+      };
+      im.onerror = function () { URL.revokeObjectURL(url); mal(new Error('Foto no válida')); };
+      im.src = url;
+    });
+  }
+
+  var grab = null;
+  function pintarGrab() {
+    var b = $('btn-voz'), x = $('btn-cancelar-voz');
+    if (!grab) { b.textContent = 'Voz'; b.classList.remove('grabando'); x.hidden = true; return; }
+    var s = Math.floor((Date.now() - grab.t0) / 1000);
+    b.textContent = '● ' + Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2) + ' · Enviar';
+    b.classList.add('grabando');
+    x.hidden = false;
+  }
+
+  function alternarGrabacion() {
+    if (grab) { grab.rec.stop(); return; }
+    if (!window.MediaRecorder || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { sistema('Este teléfono no puede grabar audio aquí.'); return; }
+    if (!internetListo()) { sistema('Las notas de voz solo viajan por Internet. Usa el modo Internet o Ambos y conéctate.'); return; }
+    navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+      var mt = '';
+      ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'].some(function (t) {
+        if (window.MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) { mt = t; return true; }
+        return false;
+      });
+      var rec = new MediaRecorder(stream, mt ? { mimeType: mt, audioBitsPerSecond: 24000 } : { audioBitsPerSecond: 24000 });
+      var trozos = [];
+      rec.ondataavailable = function (e) { if (e.data && e.data.size) trozos.push(e.data); };
+      rec.onstop = function () {
+        stream.getTracks().forEach(function (t) { t.stop(); });
+        var g = grab, dur = Math.round((Date.now() - g.t0) / 1000);
+        clearInterval(g.reloj);
+        grab = null; pintarGrab();
+        if (g.cancelado || dur < 1) return;
+        var tipo = (rec.mimeType || mt || 'audio/webm').split(';')[0];
+        new Blob(trozos, { type: tipo }).arrayBuffer().then(function (ab) { enviarAdjunto('v', new Uint8Array(ab), tipo, dur); });
+      };
+      grab = { rec: rec, t0: Date.now(), cancelado: false, reloj: setInterval(function () {
+        pintarGrab();
+        if (grab && Date.now() - grab.t0 > 60000) grab.rec.stop();
+      }, 250) };
+      rec.start();
+      pintarGrab();
+    }, function () { sistema('Sin permiso para usar el micrófono.'); });
   }
 
   function enviar(texto) {
@@ -767,6 +1065,19 @@
       tabs[j].addEventListener('click', function (ev) { irA(ev.currentTarget.getAttribute('data-vista')); });
     }
     $('btn-volver').addEventListener('click', function () { irA('privados'); });
+    $('btn-foto').addEventListener('click', function () { $('archivo').click(); });
+    $('archivo').addEventListener('change', function (ev) {
+      var f = ev.target.files && ev.target.files[0];
+      ev.target.value = '';
+      if (!f) return;
+      if (!internetListo()) { sistema('Las fotos solo viajan por Internet. Usa el modo Internet o Ambos y conéctate.'); return; }
+      avisoAdj('Preparando foto…');
+      reducirFoto(f).then(function (bytes) { enviarAdjunto('f', bytes, 'image/jpeg', 0); }, function (e) { avisoAdj(''); sistema((e && e.message) || 'No se pudo leer la foto.'); });
+    });
+    $('btn-voz').addEventListener('click', alternarGrabacion);
+    $('btn-cancelar-voz').addEventListener('click', function () { if (grab) { grab.cancelado = true; grab.rec.stop(); } });
+    $('visor').addEventListener('click', function () { $('visor').hidden = true; $('visor-img').removeAttribute('src'); });
+    document.addEventListener('visibilitychange', function () { if (!document.hidden && vista === 'conv') marcarLeidos(convId); });
     $('btn-codigo').addEventListener('click', mostrarCodigo);
     $('btn-verificar').addEventListener('click', function () {
       var c = contactos[convId];
@@ -824,6 +1135,8 @@
       return aplicarModo();
     }).then(function () {
       temporizadorAnuncio = setInterval(anunciar, 60000);
+      limpiarEnvios();
+      setInterval(function () { reenviarPendientes(false); entregarValija(); limpiarEnvios(); }, 300000);
       setInterval(function () {
         if (vista === 'privados') pintarContactos();
         if (vista === 'conv') pintarCabConv();

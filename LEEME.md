@@ -7,6 +7,9 @@ Chat con tres modos: **Internet** (Supabase), **Bluetooth** (malla sin internet)
 - **Privados cifrados de punta a punta.** Cada teléfono crea sus llaves al instalar. Los mensajes se cifran en el teléfono (ECDH P-256 + AES-GCM) y solo el destinatario los abre; los teléfonos que los reenvían y el servidor solo ven texto ilegible. El anuncio de cada usuario va firmado, así que nadie puede cambiarle el nombre. Para estar seguro de quién es quién, compara el **código de seguridad** en persona.
 - **SOS:** mantén presionado el botón 1.2 s. Manda tu mensaje y tu ubicación a todos.
 - **Mapa del enjambre:** tú al centro y los demás en anillos según los saltos; toca un nodo para escribirle.
+- **Palomitas en los privados:** ✓ enviado, ✓✓ entregado, ✓✓ azul leído. Los acuses van cifrados igual que los mensajes.
+- **Mensajes pendientes:** si el otro no está cerca, el mensaje se queda guardado en tu teléfono (3 días) y se reintenta solo cuando aparece. Los teléfonos intermedios también llevan paquetes cifrados de otros (hasta 12 h) y los sueltan al conocer gente nueva.
+- **Fotos y notas de voz (solo Internet):** se cifran en el teléfono con una llave propia, se suben a Supabase Storage (bucket `adjuntos`) ya ilegibles, y la llave viaja dentro del mensaje privado cifrado. Las fotos se reducen y pierden sus datos EXIF (ubicación). Notas de hasta 60 s.
 - **Segundo plano:** un servicio mantiene la malla activa con la pantalla apagada y avisa con notificación de SOS y privados nuevos.
 - **Botón de pánico:** mantén presionado tu apodo (1.5 s) para borrar mensajes, contactos y tu identidad.
 
@@ -18,6 +21,9 @@ Chat con tres modos: **Internet** (Supabase), **Bluetooth** (malla sin internet)
 5. Para que la malla siga viva con la pantalla apagada, en Ajustes del teléfono quita la restricción de batería a Enjambre.
 
 ## Límites de esta versión
+- Las fotos y la voz necesitan Internet de los dos lados. Cualquiera con la clave de Supabase puede subir archivos al bucket (están limitados a 3 MB y no se pueden leer sin la llave).
+- Un privado por Bluetooth no pasa de ~1000 bytes; por eso los adjuntos no viajan por la malla.
+- Los privados repetidos se detectan por su id, y el teléfono vuelve a confirmar la entrega.
 - Solo Android. iPhone necesitaría su propio código nativo.
 - Un solo canal público. Los mensajes del chat general y los SOS no van cifrados.
 - Los privados por Bluetooth solo llegan si el otro está conectado a la malla en ese momento.

@@ -45,6 +45,17 @@ create policy "actualizar identidades" on public.identidades for update to anon,
 alter publication supabase_realtime add table public.paquetes;
 alter publication supabase_realtime add table public.identidades;
 
+-- ============ Adjuntos: fotos y notas de voz (siempre cifrados desde el teléfono) ============
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('adjuntos', 'adjuntos', true, 3145728, array['application/octet-stream'])
+on conflict (id) do update set public = true, file_size_limit = 3145728, allowed_mime_types = array['application/octet-stream'];
+
+drop policy if exists "subir adjuntos enjambre" on storage.objects;
+create policy "subir adjuntos enjambre" on storage.objects
+  for insert to anon, authenticated
+  with check (bucket_id = 'adjuntos');
+-- Los archivos son ilegibles sin la llave, que viaja dentro del mensaje privado cifrado.
+
 -- Opcional: borrar paquetes viejos cada hora (necesita la extensión pg_cron).
 -- select cron.schedule('limpiar-paquetes', '0 * * * *',
 --   $$ delete from public.paquetes where creado < now() - interval '2 days' $$);
